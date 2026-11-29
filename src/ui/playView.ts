@@ -18,14 +18,12 @@ import {
   getLatestTrackPoint,
   type WarpSuggestion,
 } from '../domain/track.ts';
-import { createSanpoMapView, type SanpoMapController } from '../map/mapView.ts';
 import { el, requestOneShotPosition, showToast } from './dom.ts';
 import { openRefillConfirmModal, openTransitWarpModal } from './modals.ts';
 
 export interface PlayViewProps {
   session: GeneratedSession | null;
   familiarSpots: FamiliarSpot[];
-  showDirectionIcons: boolean;
   autoSampleTrack: boolean;
   pendingWarpSuggestion: WarpSuggestion | null;
   onRuleEvent: (ruleId: string, event: RuleEventPayload) => void;
@@ -42,9 +40,9 @@ export interface PlayViewProps {
   onRefillSwap: (targetRuleId: string) => void;
   onMemoChange: (memo: string) => void;
   onAddMemoPin: (note: string, point?: GeoPoint) => void;
-  onToggleDirectionIcons: (visible: boolean) => void;
   onFinishSession: () => void;
   onGoToDraw: () => void;
+  onGoToMap: () => void;
   onOpenSpots: () => void;
 }
 
@@ -211,8 +209,6 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
     };
   }
 
-  let mapController: SanpoMapController | null = null;
-
   const timerValue = el('strong', { class: 'metric-value' }, [
     formatElapsed(currentSession.startedAt),
   ]);
@@ -245,7 +241,6 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
         { lat: pos.lat, lng: pos.lng },
         { accuracyMeters: pos.accuracyMeters, source: 'auto' },
       );
-      mapController?.appendTrackPoint({ lat: pos.lat, lng: pos.lng });
     } catch {
       // Quietly ignore transient auto-sampling failures
     } finally {
@@ -290,8 +285,6 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
         { lat: pos.lat, lng: pos.lng },
         { accuracyMeters: pos.accuracyMeters, source: 'manual' },
       );
-      mapController?.setUserLocation({ lat: pos.lat, lng: pos.lng }, true);
-      mapController?.appendTrackPoint({ lat: pos.lat, lng: pos.lng });
       showToast('現在地を経路に記録しました', 'success');
     } catch (err) {
       showToast(
@@ -334,6 +327,13 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
     );
   });
 
+  const openMapTabBtn = el(
+    'button',
+    { type: 'button', class: 'btn btn--ghost btn--sm' },
+    ['🗺️ 地図タブで確認'],
+  );
+  openMapTabBtn.addEventListener('click', props.onGoToMap);
+
   const trackControlCard = el('section', { class: 'card track-controls-card' }, [
     el('div', { class: 'card__header' }, [
       el('h2', { class: 'card__title' }, ['経路・電車移動（ワープ）']),
@@ -342,7 +342,7 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
         el('span', {}, ['自動記録（画面表示中）']),
       ]),
     ]),
-    el('div', { class: 'toolbar' }, [recordPosBtn, warpBtn]),
+    el('div', { class: 'toolbar' }, [recordPosBtn, warpBtn, openMapTabBtn]),
     trackMetaText,
     warpBannerSlot,
   ]);
@@ -464,8 +464,6 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
             { lat: point.lat, lng: point.lng },
             point.accuracyMeters,
           );
-          mapController?.setUserLocation(point, true);
-          mapController?.appendTrackPoint(point);
           showToast('現在地を記録しました（判定結果は終了時に開示）', 'success');
         } catch (err) {
           showToast(
@@ -558,8 +556,6 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
           }
           try {
             const point = await requestOneShotPosition();
-            mapController?.setUserLocation(point, true);
-            mapController?.appendTrackPoint(point);
             props.onRuleEvent(rule.ruleId, {
               type: 'LOCATION_CHECK',
               timestamp: new Date().toISOString(),
@@ -605,87 +601,6 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
       );
     }
   }
-
-  // --- Map section (MapLibre GL JS + OpenFreeMap) ---
-  const mapStatusEl = el('p', { class: 'helper-text map-status' }, [
-    'OpenFreeMap 読み込み中（鉄道網・河川レイヤー強調 / 5〜10km圏目安）',
-  ]);
-  const mapCanvas = el('div', {
-    class: 'map-canvas',
-    role: 'region',
-    tabindex: '0',
-    'aria-label': '散歩エリア地図（鉄道網と河川を強調表示）',
-  });
-
-  const directionCheckbox = el('input', {
-    id: 'toggle-direction-icons',
-    type: 'checkbox',
-    switch: true,
-    checked: props.showDirectionIcons,
-  });
-  directionCheckbox.addEventListener('change', () => {
-    const visible = directionCheckbox.checked;
-    mapController?.setDirectionIconsVisible(visible);
-    props.onToggleDirectionIcons(visible);
-  });
-
-  const locateBtn = el(
-    'button',
-    { type: 'button', class: 'btn btn--secondary btn--sm' },
-    ['現在地へ移動'],
-  );
-  locateBtn.addEventListener('click', async () => {
-    locateBtn.disabled = true;
-    locateBtn.textContent = '取得中...';
-    try {
-      const point = await requestOneShotPosition();
-      props.onRecordTrackPoint(
-        { lat: point.lat, lng: point.lng },
-        { accuracyMeters: point.accuracyMeters, source: 'manual' },
-      );
-      mapController?.setUserLocation(point, true);
-      showToast('現在地へ移動しました', 'success');
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : '現在地の取得に失敗しました',
-        'error',
-      );
-    } finally {
-      locateBtn.disabled = false;
-      locateBtn.textContent = '現在地へ移動';
-    }
-  });
-
-  const mapCard = el('section', { class: 'card map-card' }, [
-    el('div', { class: 'card__header' }, [
-      el('h2', { class: 'card__title' }, ['エリアマップ（鉄道・河川）']),
-      locateBtn,
-    ]),
-    el('div', { class: 'map-toolbar' }, [
-      el('div', { class: 'map-legend' }, [
-        el('span', { class: 'legend-item' }, [
-          el('span', {
-            class: 'legend-swatch legend-swatch--rail',
-            'aria-hidden': 'true',
-          }),
-          '鉄道網',
-        ]),
-        el('span', { class: 'legend-item' }, [
-          el('span', {
-            class: 'legend-swatch legend-swatch--water',
-            'aria-hidden': 'true',
-          }),
-          '河川・水辺',
-        ]),
-      ]),
-      el('label', { class: 'toggle-control', for: 'toggle-direction-icons' }, [
-        directionCheckbox,
-        el('span', {}, ['進行方向アイコン']),
-      ]),
-    ]),
-    mapCanvas,
-    mapStatusEl,
-  ]);
 
   // --- Geo-tagged Memo Pin + Freeform Memo & Finish ---
   const memoPinInput = el('input', {
@@ -775,30 +690,8 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
     trackControlCard,
     refillBarSlot,
     rulesSection,
-    mapCard,
     memoCard,
   ]);
-
-  window.requestAnimationFrame(() => {
-    if (!mapCanvas.isConnected) return;
-    try {
-      const latest = currentSession
-        ? getLatestTrackPoint(currentSession)
-        : undefined;
-      mapController = createSanpoMapView({
-        container: mapCanvas,
-        initialCenter: latest ? { lat: latest.lat, lng: latest.lng } : undefined,
-        initialSpots: currentSpots,
-        showDirectionIcons: props.showDirectionIcons,
-        onStatusChange: (msg) => {
-          mapStatusEl.textContent = msg;
-        },
-      });
-    } catch {
-      mapStatusEl.textContent =
-        'この環境では WebGL 地図を初期化できませんでした（ルール判定は引き続き利用できます）';
-    }
-  });
 
   return {
     element: root,
@@ -812,13 +705,10 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
       currentSpots = nextSpots;
       currentWarpSuggestion = nextWarpSuggestion;
       renderDynamicContent(nextSession, nextSpots, nextWarpSuggestion);
-      mapController?.setFamiliarSpots(nextSpots);
     },
     cleanup: () => {
       window.clearInterval(timerId);
       window.clearInterval(autoSampleTimerId);
-      mapController?.destroy();
-      mapController = null;
     },
   };
 }

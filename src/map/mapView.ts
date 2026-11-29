@@ -1,6 +1,12 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { FamiliarSpot, GeoPoint } from '../domain/types.ts';
+import type {
+  FamiliarSpot,
+  GeoPoint,
+  QuestEventLog,
+  TrackPoint,
+  WarpSegment,
+} from '../domain/types.ts';
 
 const OPENFREEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 const DEFAULT_CENTER: [number, number] = [139.767125, 35.681236]; // Tokyo Station
@@ -9,12 +15,96 @@ const DEFAULT_ZOOM = 12.2; // Approx. 5-10 km radius scale
 const SPOTS_SOURCE_ID = 'sanpo-familiar-spots';
 const SPOT_CIRCLES_SOURCE_ID = 'sanpo-familiar-spot-circles';
 const TRACK_SOURCE_ID = 'sanpo-walk-track';
+const WARP_SOURCE_ID = 'sanpo-warp-segments';
 const USER_POINT_SOURCE_ID = 'sanpo-user-point';
+const EVENT_PINS_SOURCE_ID = 'sanpo-event-pins';
+
+export const SUBWAY_LAYER_ID = 'sanpo-highlight-subway';
+export const GROUND_RAIL_LAYER_ID = 'sanpo-highlight-rail';
+export const WATERWAY_LAYER_ID = 'sanpo-highlight-waterway';
 
 const DIRECTION_LAYER_IDS = [
   'sanpo-direction-arrows-roads',
   'sanpo-direction-arrows-track',
 ] as const;
+
+export function buildTrackSegmentsGeoJson(
+  track: readonly TrackPoint[],
+): GeoJSON.FeatureCollection {
+  const bySegment = new Map<number, [number, number][]>();
+  for (const pt of track) {
+    const list = bySegment.get(pt.segmentIndex) ?? [];
+    list.push([pt.lng, pt.lat]);
+    bySegment.set(pt.segmentIndex, list);
+  }
+
+  const features: GeoJSON.Feature[] = [];
+  for (const [segmentIndex, coords] of bySegment.entries()) {
+    if (coords.length < 2) continue;
+    features.push({
+      type: 'Feature',
+      properties: { segmentIndex },
+      geometry: {
+        type: 'LineString',
+        coordinates: coords,
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+export function buildWarpSegmentsGeoJson(
+  warps: readonly WarpSegment[],
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const warp of warps) {
+    if (!warp.fromPoint || !warp.toPoint) continue;
+    features.push({
+      type: 'Feature',
+      properties: {
+        id: warp.id,
+        label: warp.label ?? '電車移動',
+        fromSegmentIndex: warp.fromSegmentIndex,
+        toSegmentIndex: warp.toSegmentIndex,
+      },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [warp.fromPoint.lng, warp.fromPoint.lat],
+          [warp.toPoint.lng, warp.toPoint.lat],
+        ],
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+export function buildEventPinsGeoJson(
+  events: readonly QuestEventLog[],
+  selectedEventId?: string | null,
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const ev of events) {
+    if (!ev.point) continue;
+    features.push({
+      type: 'Feature',
+      properties: {
+        id: ev.id,
+        kind: ev.kind,
+        timestamp: ev.timestamp,
+        ruleTitle: ev.ruleTitle ?? '',
+        detail: ev.detail,
+        scoreDelta: ev.scoreDelta,
+        selected: ev.id === selectedEventId ? 1 : 0,
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: [ev.point.lng, ev.point.lat],
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
 
 function createDirectionArrowImage(): ImageData {
   const size = 24;
@@ -70,9 +160,60 @@ function createCirclePolygon(
   return coords;
 }
 
+function formatPinPopupContent(ev: QuestEventLog): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'map-popup';
+
+  const header = document.createElement('div');
+  header.className = 'map-popup__header';
+
+  const d = new Date(ev.timestamp);
+  const timeStr = Number.isNaN(d.getTime())
+    ? ''
+    : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+  const timeEl = document.createElement('span');
+  timeEl.className = 'map-popup__time';
+  timeEl.textContent = timeStr;
+  header.append(timeEl);
+
+  if (ev.scoreDelta !== 0) {
+    const deltaEl = document.createElement('span');
+    deltaEl.className = `map-popup__delta ${ev.scoreDelta > 0 ? 'map-popup__delta--bonus' : 'map-popup__delta--penalty'}`;
+    deltaEl.textContent =
+      ev.scoreDelta > 0 ? `+${ev.scoreDelta}pt` : `${ev.scoreDelta}pt`;
+    header.append(deltaEl);
+  }
+  box.append(header);
+
+  if (ev.ruleTitle) {
+    const titleEl = document.createElement('strong');
+    titleEl.className = 'map-popup__title';
+    titleEl.textContent = ev.ruleTitle;
+    box.append(titleEl);
+  }
+
+  const detailEl = document.createElement('p');
+  detailEl.className = 'map-popup__detail';
+  detailEl.textContent = ev.detail;
+  box.append(detailEl);
+
+  return box;
+}
+
 export interface SanpoMapController {
   setDirectionIconsVisible(visible: boolean): void;
   setFamiliarSpots(spots: readonly FamiliarSpot[]): void;
+  setTrackData(
+    track: readonly TrackPoint[],
+    warpSegments?: readonly WarpSegment[],
+  ): void;
+  setEventPins(
+    events: readonly QuestEventLog[],
+    selectedEventId?: string | null,
+  ): void;
+  focusEventPin(eventId: string): void;
+  fitToData(): void;
   setUserLocation(point: GeoPoint, flyTo?: boolean): void;
   appendTrackPoint(point: GeoPoint): void;
   resize(): void;
@@ -83,8 +224,13 @@ export interface CreateMapViewOptions {
   container: HTMLElement;
   initialCenter?: GeoPoint;
   initialSpots?: readonly FamiliarSpot[];
+  initialTrack?: readonly TrackPoint[];
+  initialWarpSegments?: readonly WarpSegment[];
+  initialEventPins?: readonly QuestEventLog[];
   showDirectionIcons?: boolean;
+  fitOnLoad?: boolean;
   onStatusChange?: (message: string) => void;
+  onEventPinClick?: (eventId: string) => void;
 }
 
 export function createSanpoMapView(
@@ -94,21 +240,40 @@ export function createSanpoMapView(
     container,
     initialCenter,
     initialSpots = [],
+    initialTrack = [],
+    initialWarpSegments = [],
+    initialEventPins = [],
     showDirectionIcons = false,
+    fitOnLoad = false,
     onStatusChange,
+    onEventPinClick,
   } = options;
 
   let isStyleReady = false;
   let directionIconsVisible = showDirectionIcons;
   let spotsCache: FamiliarSpot[] = [...initialSpots];
-  let userPointCache: GeoPoint | null = initialCenter ?? null;
-  const trackPoints: GeoPoint[] = initialCenter ? [initialCenter] : [];
+  let trackCache: TrackPoint[] = [...initialTrack];
+  let warpCache: WarpSegment[] = [...initialWarpSegments];
+  let eventPinsCache: QuestEventLog[] = [...initialEventPins];
+  let selectedEventIdCache: string | null = null;
+  let activePopup: maplibregl.Popup | null = null;
+
+  const fallbackCenterPoint: GeoPoint | undefined =
+    initialCenter ??
+    (trackCache.length > 0
+      ? {
+          lat: trackCache[trackCache.length - 1].lat,
+          lng: trackCache[trackCache.length - 1].lng,
+        }
+      : eventPinsCache.find((e) => e.point)?.point);
+
+  let userPointCache: GeoPoint | null = fallbackCenterPoint ?? null;
 
   const map = new maplibregl.Map({
     container,
     style: OPENFREEMAP_STYLE_URL,
-    center: initialCenter
-      ? [initialCenter.lng, initialCenter.lat]
+    center: fallbackCenterPoint
+      ? [fallbackCenterPoint.lng, fallbackCenterPoint.lat]
       : DEFAULT_CENTER,
     zoom: DEFAULT_ZOOM,
     attributionControl: { compact: true },
@@ -161,22 +326,16 @@ export function createSanpoMapView(
     const trackSource = map.getSource(TRACK_SOURCE_ID) as
       | maplibregl.GeoJSONSource
       | undefined;
-    if (!trackSource) return;
+    if (trackSource) {
+      trackSource.setData(buildTrackSegmentsGeoJson(trackCache));
+    }
 
-    const features: GeoJSON.Feature[] =
-      trackPoints.length >= 2
-        ? [
-            {
-              type: 'Feature',
-              properties: {},
-              geometry: {
-                type: 'LineString',
-                coordinates: trackPoints.map((p) => [p.lng, p.lat]),
-              },
-            },
-          ]
-        : [];
-    trackSource.setData({ type: 'FeatureCollection', features });
+    const warpSource = map.getSource(WARP_SOURCE_ID) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (warpSource) {
+      warpSource.setData(buildWarpSegmentsGeoJson(warpCache));
+    }
   }
 
   function updateUserPointGeoJson(): void {
@@ -202,6 +361,16 @@ export function createSanpoMapView(
     });
   }
 
+  function updateEventPinsGeoJson(): void {
+    const pinSource = map.getSource(EVENT_PINS_SOURCE_ID) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!pinSource) return;
+    pinSource.setData(
+      buildEventPinsGeoJson(eventPinsCache, selectedEventIdCache),
+    );
+  }
+
   function applyDirectionVisibility(): void {
     if (!isStyleReady) return;
     const vis = directionIconsVisible ? 'visible' : 'none';
@@ -212,9 +381,43 @@ export function createSanpoMapView(
     }
   }
 
+  function showPopupForEvent(ev: QuestEventLog): void {
+    if (!ev.point) return;
+    activePopup?.remove();
+    activePopup = new maplibregl.Popup({
+      closeButton: true,
+      closeOnClick: true,
+      offset: 12,
+      maxWidth: '240px',
+    })
+      .setLngLat([ev.point.lng, ev.point.lat])
+      .setDOMContent(formatPinPopupContent(ev))
+      .addTo(map);
+  }
+
+  function fitMapToData(): void {
+    const coords: [number, number][] = [];
+    for (const pt of trackCache) {
+      coords.push([pt.lng, pt.lat]);
+    }
+    for (const ev of eventPinsCache) {
+      if (ev.point) coords.push([ev.point.lng, ev.point.lat]);
+    }
+    if (coords.length === 0) return;
+    if (coords.length === 1) {
+      map.flyTo({ center: coords[0], zoom: 14.2, duration: 500 });
+      return;
+    }
+    const bounds = new maplibregl.LngLatBounds(coords[0], coords[0]);
+    for (const c of coords) bounds.extend(c);
+    map.fitBounds(bounds, { padding: 48, maxZoom: 15.5, duration: 500 });
+  }
+
   map.on('load', () => {
     isStyleReady = true;
-    onStatusChange?.('OpenFreeMap（鉄道網・河川レイヤー強調）を表示中');
+    onStatusChange?.(
+      'OpenFreeMap（地上鉄道・地下鉄点線・河川レイヤー強調）を表示中',
+    );
 
     if (!map.hasImage('sanpo-direction-arrow')) {
       map.addImage('sanpo-direction-arrow', createDirectionArrowImage(), {
@@ -225,7 +428,7 @@ export function createSanpoMapView(
     const style = map.getStyle();
     const hasOpenMapTiles = Boolean(style.sources?.openmaptiles);
 
-    // 1. Emphasize existing water & railway layers from OpenFreeMap style
+    // 1. Emphasize base water & rail style layers
     for (const layer of style.layers ?? []) {
       const idLower = layer.id.toLowerCase();
       if (
@@ -236,7 +439,7 @@ export function createSanpoMapView(
           map.setPaintProperty(layer.id, 'fill-color', '#7dd3fc');
           map.setPaintProperty(layer.id, 'fill-opacity', 0.72);
         } catch {
-          // Ignore incompatible layer paint properties
+          // Ignore incompatible paint props
         }
       }
       if (layer.type === 'line' && idLower.includes('waterway')) {
@@ -258,12 +461,12 @@ export function createSanpoMapView(
       }
     }
 
-    // 2. Add explicit high-visibility emphasis layers for the 2 core vector layers:
-    //    (a) Rivers / waterways and (b) Railway network
+    // 2. Explicit high-visibility vector emphasis layers:
+    //    (a) Rivers/waterways, (b) Ground railway network, (c) Dashed subway/underground rail
     if (hasOpenMapTiles) {
-      if (!map.getLayer('sanpo-highlight-waterway')) {
+      if (!map.getLayer(WATERWAY_LAYER_ID)) {
         map.addLayer({
-          id: 'sanpo-highlight-waterway',
+          id: WATERWAY_LAYER_ID,
           type: 'line',
           source: 'openmaptiles',
           'source-layer': 'waterway',
@@ -275,13 +478,21 @@ export function createSanpoMapView(
         });
       }
 
-      if (!map.getLayer('sanpo-highlight-rail')) {
+      // Ground railways (exclude subway & underground tunnel sections)
+      const groundRailFilter: maplibregl.FilterSpecification = [
+        'all',
+        ['in', ['get', 'class'], ['literal', ['rail', 'transit']]],
+        ['!=', ['get', 'subclass'], 'subway'],
+        ['!=', ['get', 'brunnel'], 'tunnel'],
+      ];
+
+      if (!map.getLayer(GROUND_RAIL_LAYER_ID)) {
         map.addLayer({
-          id: 'sanpo-highlight-rail',
+          id: GROUND_RAIL_LAYER_ID,
           type: 'line',
           source: 'openmaptiles',
           'source-layer': 'transportation',
-          filter: ['in', ['get', 'class'], ['literal', ['rail', 'transit']]],
+          filter: groundRailFilter,
           paint: {
             'line-color': '#c2410c',
             'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.2, 14, 4.2],
@@ -296,12 +507,39 @@ export function createSanpoMapView(
           type: 'line',
           source: 'openmaptiles',
           'source-layer': 'transportation',
-          filter: ['in', ['get', 'class'], ['literal', ['rail', 'transit']]],
+          filter: groundRailFilter,
           paint: {
             'line-color': '#fff7ed',
             'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.2, 14, 2],
             'line-dasharray': [2, 3],
             'line-opacity': 0.95,
+          },
+        });
+      }
+
+      // Subway / underground transit lines rendered in distinct purple dashed style
+      const subwayFilter: maplibregl.FilterSpecification = [
+        'all',
+        ['in', ['get', 'class'], ['literal', ['rail', 'transit']]],
+        [
+          'any',
+          ['==', ['get', 'subclass'], 'subway'],
+          ['==', ['get', 'brunnel'], 'tunnel'],
+        ],
+      ];
+
+      if (!map.getLayer(SUBWAY_LAYER_ID)) {
+        map.addLayer({
+          id: SUBWAY_LAYER_ID,
+          type: 'line',
+          source: 'openmaptiles',
+          'source-layer': 'transportation',
+          filter: subwayFilter,
+          paint: {
+            'line-color': '#7c3aed',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 14, 3.8],
+            'line-dasharray': [3, 2.5],
+            'line-opacity': 0.92,
           },
         });
       }
@@ -375,7 +613,24 @@ export function createSanpoMapView(
       },
     });
 
-    // 4. Walk check-in track + direction arrows (default OFF)
+    // 4. Transit-warp dashed connectors (between walking segments)
+    map.addSource(WARP_SOURCE_ID, {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+    map.addLayer({
+      id: 'sanpo-warp-line',
+      type: 'line',
+      source: WARP_SOURCE_ID,
+      paint: {
+        'line-color': '#64748b',
+        'line-width': 2.5,
+        'line-dasharray': [2, 3],
+        'line-opacity': 0.85,
+      },
+    });
+
+    // 5. Walk track segments + direction arrows (default OFF)
     map.addSource(TRACK_SOURCE_ID, {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] },
@@ -386,8 +641,8 @@ export function createSanpoMapView(
       source: TRACK_SOURCE_ID,
       paint: {
         'line-color': '#1b5e4b',
-        'line-width': 3.5,
-        'line-opacity': 0.85,
+        'line-width': 4,
+        'line-opacity': 0.9,
       },
     });
     map.addLayer({
@@ -405,7 +660,76 @@ export function createSanpoMapView(
       },
     });
 
-    // 5. Current user location marker
+    // 6. Quest Event Pins (bonus / penalty / memo / refill / warp)
+    map.addSource(EVENT_PINS_SOURCE_ID, {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+    map.addLayer({
+      id: 'sanpo-event-pins-selected-halo',
+      type: 'circle',
+      source: EVENT_PINS_SOURCE_ID,
+      filter: ['==', ['get', 'selected'], 1],
+      paint: {
+        'circle-radius': 15,
+        'circle-color': '#1b5e4b',
+        'circle-opacity': 0.28,
+      },
+    });
+    map.addLayer({
+      id: 'sanpo-event-pins-circle',
+      type: 'circle',
+      source: EVENT_PINS_SOURCE_ID,
+      paint: {
+        'circle-radius': [
+          'case',
+          ['==', ['get', 'selected'], 1],
+          9.5,
+          7,
+        ],
+        'circle-color': [
+          'match',
+          ['get', 'kind'],
+          'bonus',
+          '#15803d',
+          'penalty',
+          '#be123c',
+          'memo',
+          '#d97706',
+          'refill_add',
+          '#4338ca',
+          'refill_swap',
+          '#4338ca',
+          'warp',
+          '#475569',
+          '#0f766e',
+        ],
+        'circle-stroke-width': 2.2,
+        'circle-stroke-color': '#ffffff',
+      },
+    });
+
+    map.on('click', 'sanpo-event-pins-circle', (e) => {
+      const feature = e.features?.[0];
+      const eventId = feature?.properties?.id;
+      if (typeof eventId !== 'string') return;
+      const found = eventPinsCache.find((ev) => ev.id === eventId);
+      if (found) {
+        selectedEventIdCache = eventId;
+        updateEventPinsGeoJson();
+        showPopupForEvent(found);
+        onEventPinClick?.(eventId);
+      }
+    });
+
+    map.on('mouseenter', 'sanpo-event-pins-circle', () => {
+      map.getCanvas().style.cursor = 'pointer';
+    });
+    map.on('mouseleave', 'sanpo-event-pins-circle', () => {
+      map.getCanvas().style.cursor = '';
+    });
+
+    // 7. Current user location marker
     map.addSource(USER_POINT_SOURCE_ID, {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] },
@@ -434,8 +758,13 @@ export function createSanpoMapView(
 
     updateSpotsGeoJson();
     updateTrackGeoJson();
+    updateEventPinsGeoJson();
     updateUserPointGeoJson();
     applyDirectionVisibility();
+
+    if (fitOnLoad) {
+      fitMapToData();
+    }
   });
 
   map.on('error', () => {
@@ -455,6 +784,50 @@ export function createSanpoMapView(
         updateSpotsGeoJson();
       }
     },
+    setTrackData(
+      track: readonly TrackPoint[],
+      warpSegments: readonly WarpSegment[] = [],
+    ) {
+      trackCache = [...track];
+      warpCache = [...warpSegments];
+      if (trackCache.length > 0) {
+        const latest = trackCache[trackCache.length - 1];
+        userPointCache = { lat: latest.lat, lng: latest.lng };
+      }
+      if (isStyleReady) {
+        updateTrackGeoJson();
+        updateUserPointGeoJson();
+      }
+    },
+    setEventPins(
+      events: readonly QuestEventLog[],
+      selectedEventId: string | null = null,
+    ) {
+      eventPinsCache = [...events];
+      selectedEventIdCache = selectedEventId;
+      if (isStyleReady) {
+        updateEventPinsGeoJson();
+      }
+    },
+    focusEventPin(eventId: string) {
+      const found = eventPinsCache.find((ev) => ev.id === eventId);
+      if (!found || !found.point) return;
+      selectedEventIdCache = eventId;
+      if (isStyleReady) {
+        updateEventPinsGeoJson();
+      }
+      map.flyTo({
+        center: [found.point.lng, found.point.lat],
+        zoom: Math.max(map.getZoom(), 14.5),
+        duration: 500,
+      });
+      showPopupForEvent(found);
+    },
+    fitToData() {
+      if (isStyleReady) {
+        fitMapToData();
+      }
+    },
     setUserLocation(point: GeoPoint, flyTo = true) {
       userPointCache = point;
       if (isStyleReady) {
@@ -469,7 +842,16 @@ export function createSanpoMapView(
       }
     },
     appendTrackPoint(point: GeoPoint) {
-      trackPoints.push(point);
+      const lastSeg =
+        trackCache.length > 0
+          ? trackCache[trackCache.length - 1].segmentIndex
+          : 0;
+      trackCache.push({
+        lat: point.lat,
+        lng: point.lng,
+        timestamp: new Date().toISOString(),
+        segmentIndex: lastSeg,
+      });
       userPointCache = point;
       if (isStyleReady) {
         updateTrackGeoJson();
@@ -480,6 +862,7 @@ export function createSanpoMapView(
       map.resize();
     },
     destroy() {
+      activePopup?.remove();
       map.remove();
     },
   };

@@ -48,6 +48,7 @@ import {
 } from './storage/localStore.ts';
 import { el, showToast } from './ui/dom.ts';
 import { renderDrawView } from './ui/drawView.ts';
+import { mountMapTabView, type MountedMapTabView } from './ui/mapTabView.ts';
 import {
   openImportModal,
   openRuleCatalogModal,
@@ -58,7 +59,7 @@ import { renderResultView } from './ui/resultView.ts';
 
 const DEFAULT_RULES = rulesJson as RuleDefinition[];
 
-type ActiveTab = 'draw' | 'play' | 'result';
+type ActiveTab = 'draw' | 'play' | 'map' | 'result';
 
 interface AppState {
   activeTab: ActiveTab;
@@ -104,12 +105,25 @@ function getAllRules(): RuleDefinition[] {
 }
 
 let mountedPlayView: MountedPlayView | null = null;
+let mountedMapTabView: MountedMapTabView | null = null;
 
 function cleanupPlayView(): void {
   if (mountedPlayView) {
     mountedPlayView.cleanup();
     mountedPlayView = null;
   }
+}
+
+function cleanupMapTabView(): void {
+  if (mountedMapTabView) {
+    mountedMapTabView.cleanup();
+    mountedMapTabView = null;
+  }
+}
+
+function cleanupActiveViews(): void {
+  cleanupPlayView();
+  cleanupMapTabView();
 }
 
 function handleConfigChange(nextConfig: SessionConfig): void {
@@ -236,6 +250,12 @@ function refreshPlayViewOrRender(): void {
     mountedPlayView.sessionId === state.activeSession.id
   ) {
     mountedPlayView.update(
+      state.activeSession,
+      state.familiarSpots,
+      state.pendingWarpSuggestion,
+    );
+  } else if (state.activeTab === 'map' && mountedMapTabView) {
+    mountedMapTabView.update(
       state.activeSession,
       state.familiarSpots,
       state.pendingWarpSuggestion,
@@ -499,9 +519,7 @@ function handleOpenImport(): void {
 
 function switchTab(tab: ActiveTab): void {
   if (state.activeTab === tab) return;
-  if (state.activeTab === 'play') {
-    cleanupPlayView();
-  }
+  cleanupActiveViews();
   state.activeTab = tab;
   renderApp();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -511,7 +529,7 @@ function renderApp(): void {
   const root = document.querySelector<HTMLDivElement>('#app');
   if (!root) return;
 
-  cleanupPlayView();
+  cleanupActiveViews();
   root.innerHTML = '';
 
   const header = el('header', { class: 'app-header' }, [
@@ -549,7 +567,6 @@ function renderApp(): void {
     mountedPlayView = mountPlayView({
       session: state.activeSession,
       familiarSpots: state.familiarSpots,
-      showDirectionIcons: state.showDirectionIcons,
       autoSampleTrack: state.autoSampleTrack,
       pendingWarpSuggestion: state.pendingWarpSuggestion,
       onRuleEvent: handlePlayRuleEvent,
@@ -565,14 +582,28 @@ function renderApp(): void {
       onRefillSwap: handleRefillSwap,
       onMemoChange: handleMemoChange,
       onAddMemoPin: handleAddMemoPin,
-      onToggleDirectionIcons: (visible) => {
-        state.showDirectionIcons = visible;
-      },
       onFinishSession: handleFinishSession,
       onGoToDraw: () => switchTab('draw'),
+      onGoToMap: () => switchTab('map'),
       onOpenSpots: handleOpenSpots,
     });
     main.append(mountedPlayView.element);
+  } else if (state.activeTab === 'map') {
+    mountedMapTabView = mountMapTabView({
+      session: state.activeSession,
+      familiarSpots: state.familiarSpots,
+      showDirectionIcons: state.showDirectionIcons,
+      pendingWarpSuggestion: state.pendingWarpSuggestion,
+      onRecordTrackPoint: handleRecordTrackPoint,
+      onStartTransitWarp: handleStartTransitWarp,
+      onAcceptWarpSuggestion: handleAcceptWarpSuggestion,
+      onDismissWarpSuggestion: handleDismissWarpSuggestion,
+      onToggleDirectionIcons: (visible) => {
+        state.showDirectionIcons = visible;
+      },
+      onGoToDraw: () => switchTab('draw'),
+    });
+    main.append(mountedMapTabView.element);
   } else {
     const selectedSession =
       state.history.find((h) => h.id === state.selectedResultId) ??
@@ -599,6 +630,14 @@ function renderApp(): void {
       id: 'play',
       label: '散歩中',
       badge: state.activeSession ? '●' : undefined,
+    },
+    {
+      id: 'map',
+      label: '地図',
+      badge:
+        state.activeSession && state.activeSession.track.length > 0
+          ? String(state.activeSession.track.length)
+          : undefined,
     },
     {
       id: 'result',
