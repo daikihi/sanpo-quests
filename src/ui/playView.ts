@@ -13,6 +13,7 @@ import {
   getRefillCost,
   isRulePending,
 } from '../domain/refill.ts';
+import { formatRuleScoreSummary } from '../domain/scorer.ts';
 import {
   formatDistance,
   getLatestTrackPoint,
@@ -501,7 +502,7 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
     for (const rule of session.rules) {
       const state = session.progress[rule.ruleId];
       const delta = state?.scoreDelta ?? 0;
-      const deltaText = delta >= 0 ? `+${delta}pt` : `${delta}pt`;
+      const summaryText = formatRuleScoreSummary(rule, state);
       const pending = isRulePending(rule, state);
       const swapCost = getRefillCost(session, 'swap', rule.ruleId);
 
@@ -515,7 +516,7 @@ export function mountPlayView(props: PlayViewProps): MountedPlayView {
               {
                 class: `badge ${delta > 0 ? 'badge--bonus' : delta < 0 ? 'badge--penalty' : 'badge--neutral'}`,
               },
-              [deltaText],
+              [summaryText],
             )
           : el('span', { class: 'badge badge--hint' }, ['ヒントモード']),
         !pending

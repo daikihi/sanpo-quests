@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sanpo-quests-v1';
+const CACHE_NAME = 'sanpo-quests-v2';
 const APP_SHELL_URLS = [
   './',
   './index.html',

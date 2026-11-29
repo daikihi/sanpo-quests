@@ -118,3 +118,49 @@ export function summarizeScoreBreakdown(
     perRule,
   };
 }
+
+function formatSignedPt(points: number): string {
+  return points > 0 ? `+${points}pt` : `${points}pt`;
+}
+
+/**
+ * Formats a concise score breakdown for a single rule, highlighting multi-hit totals
+ * such as "+25pt × 2 = +50pt" or "-20pt × 2 = -40pt".
+ */
+export function formatRuleScoreSummary(
+  rule: Pick<ResolvedRule, 'unitBonus' | 'unitPenalty'>,
+  state?: Pick<RuleProgressState, 'bonusCount' | 'penaltyCount' | 'scoreDelta'>,
+): string {
+  if (!state) return '0pt';
+  const { bonusCount, penaltyCount, scoreDelta } = state;
+
+  if (bonusCount === 0 && penaltyCount === 0) {
+    return formatSignedPt(scoreDelta);
+  }
+
+  if (bonusCount > 0 && penaltyCount === 0) {
+    if (bonusCount === 1) {
+      return formatSignedPt(scoreDelta);
+    }
+    return `${formatSignedPt(rule.unitBonus)} × ${bonusCount} = ${formatSignedPt(scoreDelta)}`;
+  }
+
+  if (penaltyCount > 0 && bonusCount === 0) {
+    if (penaltyCount === 1) {
+      return formatSignedPt(scoreDelta);
+    }
+    return `${formatSignedPt(rule.unitPenalty)} × ${penaltyCount} = ${formatSignedPt(scoreDelta)}`;
+  }
+
+  // Hybrid: both bonus and penalty occurred
+  const bonusPart =
+    bonusCount > 1
+      ? `${formatSignedPt(rule.unitBonus)} × ${bonusCount}`
+      : formatSignedPt(rule.unitBonus);
+  const penaltyPart =
+    penaltyCount > 1
+      ? `${formatSignedPt(rule.unitPenalty)} × ${penaltyCount}`
+      : formatSignedPt(rule.unitPenalty);
+
+  return `${bonusPart} / ${penaltyPart} = ${formatSignedPt(scoreDelta)}`;
+}

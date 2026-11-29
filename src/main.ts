@@ -55,7 +55,7 @@ import {
   openSpotsModal,
 } from './ui/modals.ts';
 import { mountPlayView, type MountedPlayView } from './ui/playView.ts';
-import { renderResultView } from './ui/resultView.ts';
+import { mountResultView, type MountedResultView } from './ui/resultView.ts';
 
 const DEFAULT_RULES = rulesJson as RuleDefinition[];
 
@@ -106,6 +106,7 @@ function getAllRules(): RuleDefinition[] {
 
 let mountedPlayView: MountedPlayView | null = null;
 let mountedMapTabView: MountedMapTabView | null = null;
+let mountedResultView: MountedResultView | null = null;
 
 function cleanupPlayView(): void {
   if (mountedPlayView) {
@@ -121,9 +122,17 @@ function cleanupMapTabView(): void {
   }
 }
 
+function cleanupResultView(): void {
+  if (mountedResultView) {
+    mountedResultView.cleanup();
+    mountedResultView = null;
+  }
+}
+
 function cleanupActiveViews(): void {
   cleanupPlayView();
   cleanupMapTabView();
+  cleanupResultView();
 }
 
 function handleConfigChange(nextConfig: SessionConfig): void {
@@ -609,19 +618,20 @@ function renderApp(): void {
       state.history.find((h) => h.id === state.selectedResultId) ??
       state.history[0] ??
       null;
-    main.append(
-      renderResultView({
-        selectedSession,
-        history: state.history,
-        onSelectSession: (id) => {
-          state.selectedResultId = id;
-          renderApp();
-        },
-        onDeleteHistory: handleDeleteHistory,
-        onRetroactiveRuleEvent: handleRetroactiveRuleEvent,
-        onStartNewWalk: () => switchTab('draw'),
-      }),
-    );
+    mountedResultView = mountResultView({
+      selectedSession,
+      history: state.history,
+      familiarSpots: state.familiarSpots,
+      showDirectionIcons: state.showDirectionIcons,
+      onSelectSession: (id) => {
+        state.selectedResultId = id;
+        renderApp();
+      },
+      onDeleteHistory: handleDeleteHistory,
+      onRetroactiveRuleEvent: handleRetroactiveRuleEvent,
+      onStartNewWalk: () => switchTab('draw'),
+    });
+    main.append(mountedResultView.element);
   }
 
   const tabs: Array<{ id: ActiveTab; label: string; badge?: string }> = [

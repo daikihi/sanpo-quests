@@ -913,6 +913,110 @@ textarea:focus-visible,
   color: var(--penalty);
 }
 
+.multi-hit-summary {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--brand);
+  background: var(--brand-soft);
+  padding: 0.35rem 0.65rem;
+  border-radius: var(--radius-sm);
+  align-self: flex-start;
+}
+
+.rule-card--retired {
+  opacity: 0.88;
+  border-style: dashed;
+  background: var(--bg-page);
+}
+
+.legend-dot {
+  inline-size: 0.65rem;
+  block-size: 0.65rem;
+  border-radius: 50%;
+  display: inline-block;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+
+.legend-dot--bonus {
+  background: var(--bonus);
+}
+
+.legend-dot--penalty {
+  background: var(--penalty);
+}
+
+.legend-dot--memo {
+  background: #d97706;
+}
+
+.legend-dot--refill {
+  background: var(--secret);
+}
+
+.timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-block-size: 20rem;
+  overflow-y: auto;
+  padding-inline-end: 0.15rem;
+}
+
+.timeline-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  inline-size: 100%;
+  text-align: left;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-page);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.timeline-item:hover {
+  border-color: var(--border-strong);
+}
+
+.timeline-item--active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+
+.timeline-item__top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.timeline-item__time {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-item__pin {
+  font-size: 0.8rem;
+}
+
+.timeline-item__title {
+  font-size: 0.85rem;
+  color: var(--text-primary);
+}
+
+.timeline-item__detail {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
 .preview-details summary {
   cursor: pointer;
   font-size: 0.84rem;

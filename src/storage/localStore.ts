@@ -17,7 +17,11 @@ import {
   SESSION_SCHEMA_VERSION,
   buildHandoffHint,
 } from '../domain/generator.ts';
-import { calculateTotalScore } from '../domain/scorer.ts';
+import {
+  calculateTotalScore,
+  formatRuleScoreSummary,
+} from '../domain/scorer.ts';
+import { formatDistance } from '../domain/track.ts';
 import {
   migrateSessionObject,
   type MigrateSessionResult,
@@ -312,10 +316,6 @@ function formatDateTimeJa(iso?: string): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function formatSignedScore(score: number): string {
-  return score >= 0 ? `+${score}pt` : `${score}pt`;
-}
-
 export function formatWalkMemoText(session: GeneratedSession): string {
   const lines: string[] = [];
   lines.push('【Sanpo Quests 散歩メモ】');
@@ -323,13 +323,23 @@ export function formatWalkMemoText(session: GeneratedSession): string {
   lines.push(
     `条件: ${DIFFICULTY_LABELS[session.config.difficulty]} / ${REVEAL_MODE_LABELS[session.config.revealMode]} / ${WALK_MODE_LABELS[session.config.walkMode]}`,
   );
+  if ((session.totalDistanceMeters ?? 0) > 0) {
+    const warpNote =
+      (session.warpSegments?.length ?? 0) > 0
+        ? `（電車移動区切り ${session.warpSegments.length}回）`
+        : '';
+    lines.push(`徒歩距離: ${formatDistance(session.totalDistanceMeters)}${warpNote}`);
+  }
   lines.push(`最終スコア: ${session.totalScore}pt（基礎点 ${session.baseScore}pt）`);
+  if ((session.refillPenaltyTotal ?? 0) < 0) {
+    lines.push(`おかわりコスト合計: ${session.refillPenaltyTotal}pt`);
+  }
   lines.push('');
   lines.push('■ 縛りルール結果');
 
   for (const [index, rule] of session.rules.entries()) {
     const state = session.progress[rule.ruleId];
-    const delta = state ? state.scoreDelta : 0;
+    const summaryText = formatRuleScoreSummary(rule, state);
     const statsParts: string[] = [];
     if (state) {
       if (state.bonusCount > 0) statsParts.push(`達成×${state.bonusCount}`);
@@ -343,10 +353,20 @@ export function formatWalkMemoText(session: GeneratedSession): string {
     const statsSuffix =
       statsParts.length > 0 ? ` [${statsParts.join(' / ')}]` : '';
     lines.push(
-      `${index + 1}. ${rule.title} : ${formatSignedScore(delta)}${statsSuffix}`,
+      `${index + 1}. ${rule.title} : ${summaryText}${statsSuffix}`,
     );
     if (state?.lastCheckDetail) {
       lines.push(`   └ ${state.lastCheckDetail}`);
+    }
+  }
+
+  if ((session.retiredRules?.length ?? 0) > 0) {
+    lines.push('');
+    lines.push('■ 入れ替え済みルール（発生ログ保持）');
+    for (const rule of session.retiredRules) {
+      const state = session.progress[rule.ruleId];
+      const summaryText = formatRuleScoreSummary(rule, state);
+      lines.push(`- ${rule.title} : ${summaryText}`);
     }
   }
 
