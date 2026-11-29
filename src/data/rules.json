@@ -910,5 +910,47 @@
     },
     "tags": ["expedition", "area", "unexplored"],
     "handoffHint": "next-station-area"
+  },
+  {
+    "id": "pace-license-plate-regional",
+    "title": "近県外ナンバープレートを発見する",
+    "hintTitle": "少し遠くから来た車を街角で見つける",
+    "description": "歩いている地方ブロック（例: 関東エリアなら関東1都6県）外のナンバープレートを見つけたら自己申告で加点。最大3台まで加点。",
+    "category": "pace_style",
+    "familiarity": "any",
+    "scoringType": "bonus",
+    "baseBonus": 15,
+    "basePenalty": 0,
+    "minDifficulty": "light",
+    "supportedModes": ["solo", "pair"],
+    "excludes": [],
+    "evaluator": {
+      "kind": "manual",
+      "bonusLabel": "近県外ナンバーを発見した",
+      "maxBonusApplications": 3
+    },
+    "tags": ["license-plate", "observation", "regional"],
+    "handoffHint": "license-plate-regional"
+  },
+  {
+    "id": "pace-license-plate-far-island",
+    "title": "超遠方・離島ナンバープレートを発見する",
+    "hintTitle": "はるばる海や山を越えてきた希少ナンバー探し",
+    "description": "北海道・東北・北陸/関西以西（関東基準の場合）や離島などの超遠方・希少ナンバーを見つけたら自己申告で加点。最大2台まで加点。",
+    "category": "pace_style",
+    "familiarity": "any",
+    "scoringType": "bonus",
+    "baseBonus": 35,
+    "basePenalty": 0,
+    "minDifficulty": "light",
+    "supportedModes": ["solo", "pair"],
+    "excludes": [],
+    "evaluator": {
+      "kind": "manual",
+      "bonusLabel": "超遠方・離島ナンバーを発見した",
+      "maxBonusApplications": 2
+    },
+    "tags": ["license-plate", "observation", "rare", "island"],
+    "handoffHint": "license-plate-far-island"
   }
 ]

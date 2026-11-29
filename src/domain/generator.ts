@@ -19,8 +19,8 @@ import {
   calculateUnitPenalty,
 } from './scorer.ts';
 
-export const SESSION_SCHEMA_VERSION = 1;
-export const APP_VERSION = '0.1.0';
+export const SESSION_SCHEMA_VERSION = 2;
+export const APP_VERSION = '0.2.0';
 
 export function interpolateTemplate(
   template: string,
@@ -324,9 +324,16 @@ export function createGeneratedSession(
     },
     baseScore,
     rules,
+    retiredRules: [],
     progress,
     memo: '',
     totalScore,
+    track: [],
+    totalDistanceMeters: 0,
+    warpSegments: [],
+    eventLogs: [],
+    refillHistory: [],
+    refillPenaltyTotal: 0,
     handoffHint: buildHandoffHint(options.config, rules, totalScore),
   };
 }

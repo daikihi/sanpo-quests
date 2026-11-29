@@ -168,6 +168,7 @@ export function evaluateRuleEvent(
           counterDelta: 0,
           scoreDelta: rule.unitBonus,
           detail: event.note ?? `${evaluator.bonusLabel ?? '達成'} (+${rule.unitBonus}pt)`,
+          point: event.point,
         });
       }
       if (event.type === 'MARK_PENALTY') {
@@ -188,6 +189,7 @@ export function evaluateRuleEvent(
           counterDelta: 0,
           scoreDelta: rule.unitPenalty,
           detail: event.note ?? `${evaluator.penaltyLabel ?? '違反'} (${rule.unitPenalty}pt)`,
+          point: event.point,
         });
       }
       return state;
@@ -241,6 +243,7 @@ export function evaluateRuleEvent(
         counterDelta: 1,
         scoreDelta,
         detail: details.join(' / '),
+        point: event.point,
       });
     }
 
@@ -348,6 +351,7 @@ export function evaluateRuleEvent(
         scoreDelta,
         detail: `「${refSpot.name}」から ${refDistance}m（基準 ${refRadius}m）→ ${statusText}`,
         locationResult,
+        point: event.point,
       });
     }
 
@@ -403,6 +407,7 @@ export function evaluateRuleEvent(
         counterDelta: 0,
         scoreDelta,
         detail,
+        point: event.point,
       });
     }
   }
@@ -422,26 +427,60 @@ export function evaluateSessionCompletion(
   const nextProgress: Record<string, RuleProgressState> = {
     ...session.progress,
   };
+  const nextEventLogs = [...(session.eventLogs ?? [])];
+  const lastTrackPoint =
+    session.track && session.track.length > 0
+      ? {
+          lat: session.track[session.track.length - 1].lat,
+          lng: session.track[session.track.length - 1].lng,
+        }
+      : undefined;
 
   for (const rule of session.rules) {
     if (rule.evaluator.kind !== 'session_rule') continue;
     const current = nextProgress[rule.ruleId];
     if (!current || current.evaluated) continue;
-    nextProgress[rule.ruleId] = evaluateRuleEvent(rule, current, {
+    const evaluated = evaluateRuleEvent(rule, current, {
       type: 'COMPLETE_SESSION',
       timestamp: completedAtIso,
       elapsedMinutes,
       completed,
+      point: lastTrackPoint,
     });
+    nextProgress[rule.ruleId] = evaluated;
+    const latestEntry = evaluated.history[evaluated.history.length - 1];
+    if (latestEntry) {
+      nextEventLogs.push({
+        id: `ev-complete-${rule.ruleId}-${completedAtIso}`,
+        kind:
+          latestEntry.scoreDelta > 0
+            ? 'bonus'
+            : latestEntry.scoreDelta < 0
+              ? 'penalty'
+              : 'session_complete',
+        timestamp: completedAtIso,
+        ruleId: rule.ruleId,
+        ruleTitle: rule.title,
+        scoreDelta: latestEntry.scoreDelta,
+        detail: latestEntry.detail ?? '完走判定',
+        point: lastTrackPoint,
+      });
+    }
   }
 
-  const totalScore = calculateTotalScore(session.baseScore, nextProgress);
+  const refillPenaltyTotal = session.refillPenaltyTotal ?? 0;
+  const totalScore = calculateTotalScore(
+    session.baseScore,
+    nextProgress,
+    refillPenaltyTotal,
+  );
 
   return {
     ...session,
     status: 'completed',
     completedAt: completedAtIso,
     progress: nextProgress,
+    eventLogs: nextEventLogs,
     totalScore,
     handoffHint: buildHandoffHint(session.config, session.rules, totalScore),
   };

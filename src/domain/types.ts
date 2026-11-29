@@ -196,6 +196,7 @@ export interface RuleEventLogEntry {
   scoreDelta: number;
   detail?: string;
   locationResult?: LocationCheckResult;
+  point?: GeoPoint;
 }
 
 export interface RuleProgressState {
@@ -207,6 +208,63 @@ export interface RuleProgressState {
   evaluated: boolean;
   lastCheckDetail?: string;
   history: RuleEventLogEntry[];
+}
+
+export interface TrackPoint extends GeoPoint {
+  timestamp: string;
+  segmentIndex: number;
+  accuracyMeters?: number;
+  source?: 'manual' | 'event' | 'auto' | 'memo';
+}
+
+export interface WarpSegment {
+  id: string;
+  timestamp: string;
+  fromSegmentIndex: number;
+  toSegmentIndex: number;
+  label?: string;
+  fromPoint?: GeoPoint;
+  toPoint?: GeoPoint;
+  detectedDistanceMeters?: number;
+  source: 'user' | 'prompted';
+}
+
+export type QuestEventKind =
+  | 'bonus'
+  | 'penalty'
+  | 'counter'
+  | 'location_check'
+  | 'session_complete'
+  | 'refill_add'
+  | 'refill_swap'
+  | 'memo'
+  | 'warp';
+
+export interface QuestEventLog {
+  id: string;
+  kind: QuestEventKind;
+  timestamp: string;
+  ruleId?: string;
+  ruleTitle?: string;
+  scoreDelta: number;
+  detail: string;
+  point?: GeoPoint;
+  note?: string;
+}
+
+export type RefillAction = 'add' | 'swap';
+
+export interface RefillRecord {
+  id: string;
+  action: RefillAction;
+  timestamp: string;
+  addedRuleId: string;
+  addedRuleTitle: string;
+  replacedRuleId?: string;
+  replacedRuleTitle?: string;
+  penaltyApplied: number;
+  remainingPendingBefore: number;
+  point?: GeoPoint;
 }
 
 export const MIN_RULE_COUNT = 1;
@@ -246,8 +304,15 @@ export interface GeneratedSession {
   config: SessionConfig;
   baseScore: number;
   rules: ResolvedRule[];
+  retiredRules: ResolvedRule[];
   progress: Record<string, RuleProgressState>;
   memo: string;
   totalScore: number;
+  track: TrackPoint[];
+  totalDistanceMeters: number;
+  warpSegments: WarpSegment[];
+  eventLogs: QuestEventLog[];
+  refillHistory: RefillRecord[];
+  refillPenaltyTotal: number;
   handoffHint: SessionHandoffHint;
 }

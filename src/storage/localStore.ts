@@ -16,9 +16,12 @@ import {
 import {
   SESSION_SCHEMA_VERSION,
   buildHandoffHint,
-  createInitialProgress,
 } from '../domain/generator.ts';
 import { calculateTotalScore } from '../domain/scorer.ts';
+import {
+  migrateSessionObject,
+  type MigrateSessionResult,
+} from './migration.ts';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -357,21 +360,21 @@ export function formatWalkMemoText(session: GeneratedSession): string {
 }
 
 export function exportSessionJson(session: GeneratedSession): string {
+  const totalScore = calculateTotalScore(
+    session.baseScore,
+    session.progress,
+    session.refillPenaltyTotal ?? 0,
+  );
   const normalized: GeneratedSession = {
     ...session,
-    totalScore: calculateTotalScore(session.baseScore, session.progress),
-    handoffHint: buildHandoffHint(
-      session.config,
-      session.rules,
-      calculateTotalScore(session.baseScore, session.progress),
-    ),
+    schemaVersion: SESSION_SCHEMA_VERSION,
+    totalScore,
+    handoffHint: buildHandoffHint(session.config, session.rules, totalScore),
   };
   return JSON.stringify(normalized, null, 2);
 }
 
-export type ImportSessionResult =
-  | { ok: true; session: GeneratedSession }
-  | { ok: false; error: string };
+export type ImportSessionResult = MigrateSessionResult;
 
 const VALID_DIFFICULTIES: readonly Difficulty[] = ['light', 'standard', 'hard'];
 const VALID_REVEAL_MODES: readonly RevealMode[] = [
@@ -486,102 +489,7 @@ function isValidSessionConfig(value: unknown): value is SessionConfig {
 }
 
 export function validateSessionObject(value: unknown): ImportSessionResult {
-  if (!isRecord(value)) {
-    return { ok: false, error: 'JSON のルートはオブジェクトである必要があります。' };
-  }
-  if (typeof value.id !== 'string' || value.id.trim().length === 0) {
-    return { ok: false, error: 'セッション ID (id) が不正です。' };
-  }
-  if (!isValidSessionConfig(value.config)) {
-    return { ok: false, error: 'セッション設定 (config) の形式が不正です。' };
-  }
-  if (!Array.isArray(value.rules) || value.rules.length === 0) {
-    return { ok: false, error: 'ルール一覧 (rules) が空または不正です。' };
-  }
-
-  for (const rule of value.rules) {
-    if (
-      !isRecord(rule) ||
-      typeof rule.ruleId !== 'string' ||
-      typeof rule.title !== 'string' ||
-      typeof rule.hintTitle !== 'string' ||
-      typeof rule.unitBonus !== 'number' ||
-      typeof rule.unitPenalty !== 'number' ||
-      !isRecord(rule.evaluator) ||
-      typeof rule.evaluator.kind !== 'string'
-    ) {
-      return { ok: false, error: 'ルール定義 (rules[]) に必須項目が不足しています。' };
-    }
-  }
-
-  const rules = value.rules as GeneratedSession['rules'];
-  const baseScore =
-    typeof value.baseScore === 'number' && Number.isFinite(value.baseScore)
-      ? value.baseScore
-      : 100;
-
-  const rawProgress = isRecord(value.progress) ? value.progress : {};
-  const progress: GeneratedSession['progress'] = {};
-  for (const rule of rules) {
-    const existing = rawProgress[rule.ruleId];
-    if (
-      isRecord(existing) &&
-      typeof existing.bonusCount === 'number' &&
-      typeof existing.penaltyCount === 'number' &&
-      typeof existing.counterValue === 'number' &&
-      typeof existing.scoreDelta === 'number'
-    ) {
-      progress[rule.ruleId] = {
-        ruleId: rule.ruleId,
-        bonusCount: existing.bonusCount,
-        penaltyCount: existing.penaltyCount,
-        counterValue: existing.counterValue,
-        scoreDelta: existing.scoreDelta,
-        evaluated: Boolean(existing.evaluated),
-        lastCheckDetail:
-          typeof existing.lastCheckDetail === 'string'
-            ? existing.lastCheckDetail
-            : undefined,
-        history: Array.isArray(existing.history) ? existing.history : [],
-      };
-    } else {
-      progress[rule.ruleId] = createInitialProgress(rule.ruleId);
-    }
-  }
-
-  const totalScore = calculateTotalScore(baseScore, progress);
-  const status =
-    value.status === 'draft' ||
-    value.status === 'active' ||
-    value.status === 'completed'
-      ? value.status
-      : 'draft';
-
-  const session: GeneratedSession = {
-    id: value.id,
-    schemaVersion:
-      typeof value.schemaVersion === 'number'
-        ? value.schemaVersion
-        : SESSION_SCHEMA_VERSION,
-    createdAt:
-      typeof value.createdAt === 'string'
-        ? value.createdAt
-        : new Date().toISOString(),
-    startedAt:
-      typeof value.startedAt === 'string' ? value.startedAt : undefined,
-    completedAt:
-      typeof value.completedAt === 'string' ? value.completedAt : undefined,
-    status,
-    config: value.config,
-    baseScore,
-    rules,
-    progress,
-    memo: typeof value.memo === 'string' ? value.memo : '',
-    totalScore,
-    handoffHint: buildHandoffHint(value.config, rules, totalScore),
-  };
-
-  return { ok: true, session };
+  return migrateSessionObject(value);
 }
 
 export function importSessionJson(rawJson: string): ImportSessionResult {

@@ -230,7 +230,11 @@ function applyRuleEventToSession(
     ...session.progress,
     [ruleId]: updatedRuleProgress,
   };
-  const totalScore = calculateTotalScore(session.baseScore, nextProgress);
+  const totalScore = calculateTotalScore(
+    session.baseScore,
+    nextProgress,
+    session.refillPenaltyTotal ?? 0,
+  );
 
   return {
     ...session,
