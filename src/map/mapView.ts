@@ -17,6 +17,7 @@ const SPOT_CIRCLES_SOURCE_ID = 'sanpo-familiar-spot-circles';
 const TRACK_SOURCE_ID = 'sanpo-walk-track';
 const WARP_SOURCE_ID = 'sanpo-warp-segments';
 const USER_POINT_SOURCE_ID = 'sanpo-user-point';
+const USER_ACCURACY_SOURCE_ID = 'sanpo-user-accuracy';
 const EVENT_PINS_SOURCE_ID = 'sanpo-event-pins';
 
 export const SUBWAY_LAYER_ID = 'sanpo-highlight-subway';
@@ -201,6 +202,10 @@ function formatPinPopupContent(ev: QuestEventLog): HTMLElement {
   return box;
 }
 
+export interface UserLocationPoint extends GeoPoint {
+  accuracyMeters?: number;
+}
+
 export interface SanpoMapController {
   setDirectionIconsVisible(visible: boolean): void;
   setFamiliarSpots(spots: readonly FamiliarSpot[]): void;
@@ -214,7 +219,10 @@ export interface SanpoMapController {
   ): void;
   focusEventPin(eventId: string): void;
   fitToData(): void;
-  setUserLocation(point: GeoPoint, flyTo?: boolean): void;
+  setUserLocation(
+    point: UserLocationPoint,
+    flyTo?: boolean,
+  ): void;
   appendTrackPoint(point: GeoPoint): void;
   resize(): void;
   destroy(): void;
@@ -223,14 +231,17 @@ export interface SanpoMapController {
 export interface CreateMapViewOptions {
   container: HTMLElement;
   initialCenter?: GeoPoint;
+  initialUserLocation?: UserLocationPoint;
   initialSpots?: readonly FamiliarSpot[];
   initialTrack?: readonly TrackPoint[];
   initialWarpSegments?: readonly WarpSegment[];
   initialEventPins?: readonly QuestEventLog[];
   showDirectionIcons?: boolean;
   fitOnLoad?: boolean;
+  enableGeolocateControl?: boolean;
   onStatusChange?: (message: string) => void;
   onEventPinClick?: (eventId: string) => void;
+  onGeolocate?: (location: UserLocationPoint) => void;
 }
 
 export function createSanpoMapView(
@@ -239,14 +250,17 @@ export function createSanpoMapView(
   const {
     container,
     initialCenter,
+    initialUserLocation,
     initialSpots = [],
     initialTrack = [],
     initialWarpSegments = [],
     initialEventPins = [],
     showDirectionIcons = false,
     fitOnLoad = false,
+    enableGeolocateControl = false,
     onStatusChange,
     onEventPinClick,
+    onGeolocate,
   } = options;
 
   let isStyleReady = false;
@@ -259,6 +273,7 @@ export function createSanpoMapView(
   let activePopup: maplibregl.Popup | null = null;
 
   const fallbackCenterPoint: GeoPoint | undefined =
+    initialUserLocation ??
     initialCenter ??
     (trackCache.length > 0
       ? {
@@ -267,7 +282,7 @@ export function createSanpoMapView(
         }
       : eventPinsCache.find((e) => e.point)?.point);
 
-  let userPointCache: GeoPoint | null = fallbackCenterPoint ?? null;
+  let userPointCache: UserLocationPoint | null = initialUserLocation ?? null;
 
   const map = new maplibregl.Map({
     container,
@@ -283,6 +298,43 @@ export function createSanpoMapView(
     new maplibregl.NavigationControl({ showCompass: true }),
     'top-right',
   );
+  if (enableGeolocateControl) {
+    const geolocateControl = new maplibregl.GeolocateControl({
+      positionOptions: {
+        enableHighAccuracy: true,
+        timeout: 10_000,
+      },
+      trackUserLocation: true,
+      showAccuracyCircle: true,
+      showUserLocation: true,
+    });
+    geolocateControl.on('geolocate', (event: unknown) => {
+      const coords = (
+        event as {
+          coords?: { latitude?: number; longitude?: number; accuracy?: number };
+        }
+      )?.coords;
+      if (
+        typeof coords?.latitude === 'number' &&
+        typeof coords?.longitude === 'number'
+      ) {
+        const loc: UserLocationPoint = {
+          lat: Number(coords.latitude.toFixed(6)),
+          lng: Number(coords.longitude.toFixed(6)),
+          accuracyMeters:
+            typeof coords.accuracy === 'number' && Number.isFinite(coords.accuracy)
+              ? Math.round(coords.accuracy)
+              : undefined,
+        };
+        userPointCache = loc;
+        if (isStyleReady) {
+          updateUserPointGeoJson();
+        }
+        onGeolocate?.(loc);
+      }
+    });
+    map.addControl(geolocateControl, 'top-right');
+  }
   map.addControl(
     new maplibregl.ScaleControl({ maxWidth: 100, unit: 'metric' }),
     'bottom-left',
@@ -342,23 +394,52 @@ export function createSanpoMapView(
     const userSource = map.getSource(USER_POINT_SOURCE_ID) as
       | maplibregl.GeoJSONSource
       | undefined;
-    if (!userSource) return;
-
-    userSource.setData({
-      type: 'FeatureCollection',
-      features: userPointCache
-        ? [
-            {
-              type: 'Feature',
-              properties: {},
-              geometry: {
-                type: 'Point',
-                coordinates: [userPointCache.lng, userPointCache.lat],
+    if (userSource) {
+      userSource.setData({
+        type: 'FeatureCollection',
+        features: userPointCache
+          ? [
+              {
+                type: 'Feature',
+                properties: {},
+                geometry: {
+                  type: 'Point',
+                  coordinates: [userPointCache.lng, userPointCache.lat],
+                },
               },
-            },
-          ]
-        : [],
-    });
+            ]
+          : [],
+      });
+    }
+
+    const accuracySource = map.getSource(USER_ACCURACY_SOURCE_ID) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (accuracySource) {
+      const acc = userPointCache?.accuracyMeters;
+      accuracySource.setData({
+        type: 'FeatureCollection',
+        features:
+          userPointCache && acc && acc >= 10
+            ? [
+                {
+                  type: 'Feature',
+                  properties: {},
+                  geometry: {
+                    type: 'Polygon',
+                    coordinates: [
+                      createCirclePolygon(
+                        userPointCache,
+                        Math.min(acc, 500),
+                        36,
+                      ),
+                    ],
+                  },
+                },
+              ]
+            : [],
+      });
+    }
   }
 
   function updateEventPinsGeoJson(): void {
@@ -729,7 +810,31 @@ export function createSanpoMapView(
       map.getCanvas().style.cursor = '';
     });
 
-    // 7. Current user location marker
+    // 7. Current user location marker (vivid blue dot + halo + accuracy ring)
+    map.addSource(USER_ACCURACY_SOURCE_ID, {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
+    map.addLayer({
+      id: 'sanpo-user-accuracy-fill',
+      type: 'fill',
+      source: USER_ACCURACY_SOURCE_ID,
+      paint: {
+        'fill-color': '#2563eb',
+        'fill-opacity': 0.12,
+      },
+    });
+    map.addLayer({
+      id: 'sanpo-user-accuracy-stroke',
+      type: 'line',
+      source: USER_ACCURACY_SOURCE_ID,
+      paint: {
+        'line-color': '#2563eb',
+        'line-width': 1.2,
+        'line-opacity': 0.4,
+      },
+    });
+
     map.addSource(USER_POINT_SOURCE_ID, {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] },
@@ -739,8 +844,8 @@ export function createSanpoMapView(
       type: 'circle',
       source: USER_POINT_SOURCE_ID,
       paint: {
-        'circle-radius': 14,
-        'circle-color': '#1b5e4b',
+        'circle-radius': 18,
+        'circle-color': '#2563eb',
         'circle-opacity': 0.22,
       },
     });
@@ -749,9 +854,9 @@ export function createSanpoMapView(
       type: 'circle',
       source: USER_POINT_SOURCE_ID,
       paint: {
-        'circle-radius': 6.5,
-        'circle-color': '#1b5e4b',
-        'circle-stroke-width': 2.5,
+        'circle-radius': 7.5,
+        'circle-color': '#2563eb',
+        'circle-stroke-width': 3,
         'circle-stroke-color': '#ffffff',
       },
     });
@@ -828,7 +933,7 @@ export function createSanpoMapView(
         fitMapToData();
       }
     },
-    setUserLocation(point: GeoPoint, flyTo = true) {
+    setUserLocation(point: UserLocationPoint, flyTo = true) {
       userPointCache = point;
       if (isStyleReady) {
         updateUserPointGeoJson();

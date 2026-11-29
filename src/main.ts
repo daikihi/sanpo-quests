@@ -46,6 +46,7 @@ import {
   upsertCustomRule,
   upsertFamiliarSpot,
 } from './storage/localStore.ts';
+import type { UserLocationPoint } from './map/mapView.ts';
 import { el, showToast } from './ui/dom.ts';
 import { renderDrawView } from './ui/drawView.ts';
 import { mountMapTabView, type MountedMapTabView } from './ui/mapTabView.ts';
@@ -72,6 +73,7 @@ interface AppState {
   customRules: RuleDefinition[];
   showDirectionIcons: boolean;
   autoSampleTrack: boolean;
+  lastKnownLocation: UserLocationPoint | null;
   pendingWarpSuggestion: WarpSuggestion | null;
 }
 
@@ -97,6 +99,7 @@ const state: AppState = {
   customRules: loadCustomRules(),
   showDirectionIcons: false, // Default OFF per specification
   autoSampleTrack: false,
+  lastKnownLocation: null,
   pendingWarpSuggestion: null,
 };
 
@@ -296,6 +299,11 @@ function handleRecordTrackPoint(
   point: GeoPoint,
   meta?: { accuracyMeters?: number; source?: 'manual' | 'auto' },
 ): void {
+  state.lastKnownLocation = {
+    lat: point.lat,
+    lng: point.lng,
+    accuracyMeters: meta?.accuracyMeters,
+  };
   if (!state.activeSession) return;
   const result = appendTrackPointToSession(state.activeSession, point, {
     accuracyMeters: meta?.accuracyMeters,
@@ -602,7 +610,11 @@ function renderApp(): void {
       session: state.activeSession,
       familiarSpots: state.familiarSpots,
       showDirectionIcons: state.showDirectionIcons,
+      lastKnownLocation: state.lastKnownLocation,
       pendingWarpSuggestion: state.pendingWarpSuggestion,
+      onLocationAcquired: (loc) => {
+        state.lastKnownLocation = loc;
+      },
       onRecordTrackPoint: handleRecordTrackPoint,
       onStartTransitWarp: handleStartTransitWarp,
       onAcceptWarpSuggestion: handleAcceptWarpSuggestion,

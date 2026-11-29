@@ -10,7 +10,11 @@ import {
   getLatestTrackPoint,
   type WarpSuggestion,
 } from '../domain/track.ts';
-import { createSanpoMapView, type SanpoMapController } from '../map/mapView.ts';
+import {
+  createSanpoMapView,
+  type SanpoMapController,
+  type UserLocationPoint,
+} from '../map/mapView.ts';
 import { el, requestOneShotPosition, showToast } from './dom.ts';
 import { openTransitWarpModal } from './modals.ts';
 
@@ -18,7 +22,9 @@ export interface MapTabViewProps {
   session: GeneratedSession | null;
   familiarSpots: FamiliarSpot[];
   showDirectionIcons: boolean;
+  lastKnownLocation: UserLocationPoint | null;
   pendingWarpSuggestion: WarpSuggestion | null;
+  onLocationAcquired: (location: UserLocationPoint) => void;
   onRecordTrackPoint: (
     point: GeoPoint,
     meta?: { accuracyMeters?: number; source?: 'manual' | 'auto' },
@@ -54,7 +60,9 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
   let currentSession = props.session;
   let currentSpots = props.familiarSpots;
   let currentWarpSuggestion = props.pendingWarpSuggestion;
+  let currentLocation: UserLocationPoint | null = props.lastKnownLocation;
   let mapController: SanpoMapController | null = null;
+  let isUnmounted = false;
 
   const hudScoreVal = el('strong', { class: 'map-hud__value map-hud__value--score' }, [
     formatHudScoreDisplay(currentSession),
@@ -63,6 +71,9 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
     currentSession ? formatDistance(currentSession.totalDistanceMeters) : '0 m',
   ]);
   const hudMetaBadge = el('span', { class: 'badge badge--neutral' }, ['']);
+  const locationStatusBadge = el('span', { class: 'badge badge--neutral' }, [
+    '',
+  ]);
 
   const mapStatusEl = el('p', { class: 'helper-text map-status' }, [
     'OpenFreeMap 読み込み中（地上鉄道・地下鉄点線・河川レイヤー強調 / 5〜10km圏目安）',
@@ -73,8 +84,25 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
     class: 'map-canvas map-canvas--tall',
     role: 'region',
     tabindex: '0',
-    'aria-label': '散歩エリア地図（地上鉄道・地下鉄点線・河川・移動経路）',
+    'aria-label': '散歩エリア地図（現在地・地上鉄道・地下鉄点線・河川・移動経路）',
   });
+
+  function updateLocationBadge(loc: UserLocationPoint | null, fetching = false): void {
+    if (fetching) {
+      locationStatusBadge.className = 'badge badge--neutral';
+      locationStatusBadge.textContent = '現在地を取得中...';
+      return;
+    }
+    if (loc) {
+      locationStatusBadge.className = 'badge badge--category';
+      const accSuffix =
+        loc.accuracyMeters !== undefined ? ` (±${loc.accuracyMeters}m)` : '';
+      locationStatusBadge.textContent = `現在地表示中${accSuffix}`;
+    } else {
+      locationStatusBadge.className = 'badge badge--neutral';
+      locationStatusBadge.textContent = '現在地未取得';
+    }
+  }
 
   const directionSwitch = el('input', {
     id: 'map-tab-toggle-direction',
@@ -91,26 +119,38 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
   const locateBtn = el(
     'button',
     { type: 'button', class: 'btn btn--primary btn--sm' },
-    [currentSession ? '📍 現在地を記録・移動' : '📍 現在地へ移動'],
+    [currentSession ? '📍 現在地を記録・移動' : '📍 現在地を表示・移動'],
   );
   locateBtn.addEventListener('click', async () => {
     locateBtn.disabled = true;
     const prevText = locateBtn.textContent;
     locateBtn.textContent = '位置取得中...';
+    updateLocationBadge(currentLocation, true);
     try {
       const pos = await requestOneShotPosition();
-      const pt = { lat: pos.lat, lng: pos.lng };
+      const loc: UserLocationPoint = {
+        lat: pos.lat,
+        lng: pos.lng,
+        accuracyMeters: pos.accuracyMeters,
+      };
+      currentLocation = loc;
+      props.onLocationAcquired(loc);
+      updateLocationBadge(loc);
       if (currentSession) {
-        props.onRecordTrackPoint(pt, {
-          accuracyMeters: pos.accuracyMeters,
-          source: 'manual',
-        });
-        showToast('現在地を経路に記録しました', 'success');
+        props.onRecordTrackPoint(
+          { lat: pos.lat, lng: pos.lng },
+          {
+            accuracyMeters: pos.accuracyMeters,
+            source: 'manual',
+          },
+        );
+        showToast('現在地を表示し、経路に記録しました', 'success');
       } else {
-        showToast('現在地へ移動しました', 'success');
+        showToast('現在地を表示しました', 'success');
       }
-      mapController?.setUserLocation(pt, true);
+      mapController?.setUserLocation(loc, true);
     } catch (err) {
+      updateLocationBadge(currentLocation);
       showToast(
         err instanceof Error ? err.message : '現在地の取得に失敗しました',
         'error',
@@ -196,7 +236,7 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
     warpBtn.disabled = !session;
     locateBtn.textContent = session
       ? '📍 現在地を記録・移動'
-      : '📍 現在地へ移動';
+      : '📍 現在地を表示・移動';
 
     if (session) {
       const warpNote =
@@ -241,7 +281,10 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
           hudDistanceVal,
         ]),
       ]),
-      hudMetaBadge,
+      el('div', { class: 'rule-card__badges' }, [
+        locationStatusBadge,
+        hudMetaBadge,
+      ]),
     ]),
     el('div', { class: 'toolbar' }, [locateBtn, warpBtn, fitBtn]),
     warpBannerSlot,
@@ -250,6 +293,13 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
   const mapCard = el('section', { class: 'card map-card' }, [
     el('div', { class: 'map-toolbar' }, [
       el('div', { class: 'map-legend' }, [
+        el('span', { class: 'legend-item' }, [
+          el('span', {
+            class: 'legend-dot legend-dot--user',
+            'aria-hidden': 'true',
+          }),
+          '現在地',
+        ]),
         el('span', { class: 'legend-item' }, [
           el('span', {
             class: 'legend-swatch legend-swatch--rail',
@@ -297,27 +347,67 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
   ]);
 
   renderHud(currentSession, currentWarpSuggestion);
+  updateLocationBadge(currentLocation);
 
   const root = el('div', { class: 'view-stack' }, [hudOverlay, mapCard]);
 
   window.requestAnimationFrame(() => {
-    if (!mapCanvas.isConnected) return;
+    if (!mapCanvas.isConnected || isUnmounted) return;
     try {
       const latest = currentSession
         ? getLatestTrackPoint(currentSession)
         : undefined;
+      const initialUserLoc: UserLocationPoint | undefined =
+        currentLocation ??
+        (latest
+          ? {
+              lat: latest.lat,
+              lng: latest.lng,
+              accuracyMeters: latest.accuracyMeters,
+            }
+          : undefined);
+
       mapController = createSanpoMapView({
         container: mapCanvas,
-        initialCenter: latest ? { lat: latest.lat, lng: latest.lng } : undefined,
+        initialCenter: initialUserLoc,
+        initialUserLocation: initialUserLoc,
         initialSpots: currentSpots,
         initialTrack: currentSession?.track ?? [],
         initialWarpSegments: currentSession?.warpSegments ?? [],
         initialEventPins: currentSession?.eventLogs ?? [],
         showDirectionIcons: props.showDirectionIcons,
+        enableGeolocateControl: true,
         onStatusChange: (msg) => {
           mapStatusEl.textContent = msg;
         },
+        onGeolocate: (loc) => {
+          currentLocation = loc;
+          props.onLocationAcquired(loc);
+          updateLocationBadge(loc);
+        },
       });
+
+      // Automatically attempt a gentle one-shot current location fetch on tab open
+      // so the blue current-location dot appears immediately when geolocation is permitted.
+      updateLocationBadge(currentLocation, true);
+      requestOneShotPosition()
+        .then((pos) => {
+          if (isUnmounted) return;
+          const loc: UserLocationPoint = {
+            lat: pos.lat,
+            lng: pos.lng,
+            accuracyMeters: pos.accuracyMeters,
+          };
+          const hadLocation = Boolean(currentLocation);
+          currentLocation = loc;
+          props.onLocationAcquired(loc);
+          updateLocationBadge(loc);
+          mapController?.setUserLocation(loc, !hadLocation);
+        })
+        .catch(() => {
+          if (isUnmounted) return;
+          updateLocationBadge(currentLocation);
+        });
     } catch {
       mapStatusEl.textContent =
         'この環境では WebGL 地図を初期化できませんでした（ルール判定は引き続き利用できます）';
@@ -348,6 +438,7 @@ export function mountMapTabView(props: MapTabViewProps): MountedMapTabView {
       }
     },
     cleanup() {
+      isUnmounted = true;
       mapController?.destroy();
       mapController = null;
     },
