@@ -23,6 +23,7 @@ import {
   createInitialProgress,
 } from '../domain/generator.ts';
 import { calculateTotalScore } from '../domain/scorer.ts';
+import { calculateTrackDistanceMeters } from '../domain/track.ts';
 
 export type MigrateSessionResult =
   | { ok: true; session: GeneratedSession }
@@ -406,7 +407,7 @@ export function migrateSessionObject(value: unknown): MigrateSessionResult {
     Number.isFinite(value.totalDistanceMeters) &&
     value.totalDistanceMeters >= 0
       ? value.totalDistanceMeters
-      : 0;
+      : calculateTrackDistanceMeters(track);
 
   const totalScore = calculateTotalScore(
     baseScore,

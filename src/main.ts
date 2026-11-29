@@ -8,10 +8,18 @@ import {
   resolveRule,
 } from './domain/generator.ts';
 import {
-  evaluateRuleEvent,
   evaluateSessionCompletion,
 } from './domain/evaluator.ts';
-import { calculateTotalScore } from './domain/scorer.ts';
+import { applyRefillAdd, applyRefillSwap } from './domain/refill.ts';
+import {
+  appendTrackPointToSession,
+  getLatestTrackPoint,
+  recordMemoEventInSession,
+  recordRuleEventInSession,
+  splitTrackAtPoint,
+  startTransitWarpSegment,
+  type WarpSuggestion,
+} from './domain/track.ts';
 import type {
   FamiliarSpot,
   GeneratedSession,
@@ -62,6 +70,8 @@ interface AppState {
   familiarSpots: FamiliarSpot[];
   customRules: RuleDefinition[];
   showDirectionIcons: boolean;
+  autoSampleTrack: boolean;
+  pendingWarpSuggestion: WarpSuggestion | null;
 }
 
 const DEFAULT_CONFIG: SessionConfig = {
@@ -85,6 +95,8 @@ const state: AppState = {
   familiarSpots: loadFamiliarSpots(),
   customRules: loadCustomRules(),
   showDirectionIcons: false, // Default OFF per specification
+  autoSampleTrack: false,
+  pendingWarpSuggestion: null,
 };
 
 function getAllRules(): RuleDefinition[] {
@@ -216,57 +228,165 @@ function handleStartWalk(): void {
   renderApp();
 }
 
-function applyRuleEventToSession(
-  session: GeneratedSession,
-  ruleId: string,
-  event: RuleEventPayload,
-): GeneratedSession {
-  const rule = session.rules.find((r) => r.ruleId === ruleId);
-  const currentProgress = session.progress[ruleId];
-  if (!rule || !currentProgress) return session;
-
-  const updatedRuleProgress = evaluateRuleEvent(rule, currentProgress, event);
-  const nextProgress = {
-    ...session.progress,
-    [ruleId]: updatedRuleProgress,
-  };
-  const totalScore = calculateTotalScore(
-    session.baseScore,
-    nextProgress,
-    session.refillPenaltyTotal ?? 0,
-  );
-
-  return {
-    ...session,
-    progress: nextProgress,
-    totalScore,
-    handoffHint: buildHandoffHint(session.config, session.rules, totalScore),
-  };
-}
-
-function handlePlayRuleEvent(ruleId: string, event: RuleEventPayload): void {
-  if (!state.activeSession) return;
-  const updated = applyRuleEventToSession(state.activeSession, ruleId, event);
-  state.activeSession = updated;
-  saveActiveSession(updated);
-
+function refreshPlayViewOrRender(): void {
   if (
     state.activeTab === 'play' &&
     mountedPlayView &&
-    mountedPlayView.sessionId === updated.id
+    state.activeSession &&
+    mountedPlayView.sessionId === state.activeSession.id
   ) {
-    mountedPlayView.update(updated, state.familiarSpots);
+    mountedPlayView.update(
+      state.activeSession,
+      state.familiarSpots,
+      state.pendingWarpSuggestion,
+    );
   } else {
     renderApp();
   }
 }
 
-function handleSecretLocationCheck(point: GeoPoint): void {
+function handlePlayRuleEvent(ruleId: string, event: RuleEventPayload): void {
   if (!state.activeSession) return;
-  let updated = state.activeSession;
+  const latestPoint = getLatestTrackPoint(state.activeSession);
+  const enrichedEvent: RuleEventPayload =
+    event.type !== 'UNDO_LAST' && !event.point && latestPoint
+      ? { ...event, point: { lat: latestPoint.lat, lng: latestPoint.lng } }
+      : event;
+
+  const updated = recordRuleEventInSession(
+    state.activeSession,
+    ruleId,
+    enrichedEvent,
+  );
+  state.activeSession = updated;
+  saveActiveSession(updated);
+  refreshPlayViewOrRender();
+}
+
+function handleRecordTrackPoint(
+  point: GeoPoint,
+  meta?: { accuracyMeters?: number; source?: 'manual' | 'auto' },
+): void {
+  if (!state.activeSession) return;
+  const result = appendTrackPointToSession(state.activeSession, point, {
+    accuracyMeters: meta?.accuracyMeters,
+    source: meta?.source ?? 'manual',
+    force: meta?.source !== 'auto',
+  });
+  state.activeSession = result.session;
+  if (result.warpSuggestion) {
+    state.pendingWarpSuggestion = result.warpSuggestion;
+  }
+  saveActiveSession(state.activeSession);
+  refreshPlayViewOrRender();
+}
+
+function handleStartTransitWarp(label?: string): void {
+  if (!state.activeSession) return;
+  state.activeSession = startTransitWarpSegment(state.activeSession, {
+    label,
+    source: 'user',
+  });
+  state.pendingWarpSuggestion = null;
+  saveActiveSession(state.activeSession);
+  showToast('電車移動区間を区切りました', 'info');
+  refreshPlayViewOrRender();
+}
+
+function handleAcceptWarpSuggestion(label?: string): void {
+  if (!state.activeSession || !state.pendingWarpSuggestion) return;
+  state.activeSession = splitTrackAtPoint(
+    state.activeSession,
+    state.pendingWarpSuggestion.pointIndex,
+    { label, source: 'prompted' },
+  );
+  state.pendingWarpSuggestion = null;
+  saveActiveSession(state.activeSession);
+  showToast('電車移動区間として区切りました（徒歩距離から除外）', 'success');
+  refreshPlayViewOrRender();
+}
+
+function handleDismissWarpSuggestion(): void {
+  state.pendingWarpSuggestion = null;
+  refreshPlayViewOrRender();
+}
+
+function handleRefillAdd(): void {
+  if (!state.activeSession) return;
+  const latest = getLatestTrackPoint(state.activeSession);
+  const result = applyRefillAdd(state.activeSession, getAllRules(), {
+    recentRuleIds: loadRecentRuleIds(),
+    point: latest ? { lat: latest.lat, lng: latest.lng } : undefined,
+  });
+  if (!result.ok) {
+    showToast(result.error, 'error');
+    return;
+  }
+  state.activeSession = result.session;
+  recordRecentRuleIds([result.addedRule.ruleId]);
+  saveActiveSession(state.activeSession);
+  showToast(
+    result.record.penaltyApplied < 0
+      ? `おかわり追加しました（${result.record.penaltyApplied}pt）`
+      : 'おかわり追加しました（無料）',
+    'success',
+  );
+  refreshPlayViewOrRender();
+}
+
+function handleRefillSwap(targetRuleId: string): void {
+  if (!state.activeSession) return;
+  const latest = getLatestTrackPoint(state.activeSession);
+  const result = applyRefillSwap(
+    state.activeSession,
+    getAllRules(),
+    targetRuleId,
+    {
+      recentRuleIds: loadRecentRuleIds(),
+      point: latest ? { lat: latest.lat, lng: latest.lng } : undefined,
+    },
+  );
+  if (!result.ok) {
+    showToast(result.error, 'error');
+    return;
+  }
+  state.activeSession = result.session;
+  recordRecentRuleIds([result.addedRule.ruleId]);
+  saveActiveSession(state.activeSession);
+  showToast(
+    result.record.penaltyApplied < 0
+      ? `クエストを入れ替えました（${result.record.penaltyApplied}pt）`
+      : 'クエストを無料で入れ替えました',
+    'success',
+  );
+  refreshPlayViewOrRender();
+}
+
+function handleAddMemoPin(note: string, point?: GeoPoint): void {
+  if (!state.activeSession) return;
+  state.activeSession = recordMemoEventInSession(state.activeSession, note, {
+    point,
+  });
+  saveActiveSession(state.activeSession);
+  refreshPlayViewOrRender();
+}
+
+function handleSecretLocationCheck(
+  point: GeoPoint,
+  accuracyMeters?: number,
+): void {
+  if (!state.activeSession) return;
+  const tracked = appendTrackPointToSession(state.activeSession, point, {
+    accuracyMeters,
+    source: 'event',
+  });
+  let updated = tracked.session;
+  if (tracked.warpSuggestion) {
+    state.pendingWarpSuggestion = tracked.warpSuggestion;
+  }
   for (const rule of updated.rules) {
     if (rule.evaluator.kind !== 'location_check') continue;
-    updated = applyRuleEventToSession(updated, rule.ruleId, {
+    updated = recordRuleEventInSession(updated, rule.ruleId, {
       type: 'LOCATION_CHECK',
       timestamp: new Date().toISOString(),
       point,
@@ -275,6 +395,7 @@ function handleSecretLocationCheck(point: GeoPoint): void {
   }
   state.activeSession = updated;
   saveActiveSession(updated);
+  refreshPlayViewOrRender();
 }
 
 function handleMemoChange(memo: string): void {
@@ -294,6 +415,7 @@ function handleFinishSession(): void {
   state.history = appendCompletedSession(completed);
   state.selectedResultId = completed.id;
   state.activeSession = null;
+  state.pendingWarpSuggestion = null;
   clearActiveSession();
 
   cleanupPlayView();
@@ -309,7 +431,7 @@ function handleRetroactiveRuleEvent(
 ): void {
   const target = state.history.find((h) => h.id === sessionId);
   if (!target) return;
-  const updated = applyRuleEventToSession(target, ruleId, event);
+  const updated = recordRuleEventInSession(target, ruleId, event);
   state.history = appendCompletedSession(updated);
   state.selectedResultId = updated.id;
   renderApp();
@@ -344,19 +466,11 @@ function handleOpenSpots(): void {
     getSpots: () => state.familiarSpots,
     onSaveSpot: (spot: FamiliarSpot) => {
       state.familiarSpots = upsertFamiliarSpot(spot);
-      if (state.activeTab === 'play' && mountedPlayView && state.activeSession) {
-        mountedPlayView.update(state.activeSession, state.familiarSpots);
-      } else {
-        renderApp();
-      }
+      refreshPlayViewOrRender();
     },
     onDeleteSpot: (spotId: string) => {
       state.familiarSpots = deleteFamiliarSpot(spotId);
-      if (state.activeTab === 'play' && mountedPlayView && state.activeSession) {
-        mountedPlayView.update(state.activeSession, state.familiarSpots);
-      } else {
-        renderApp();
-      }
+      refreshPlayViewOrRender();
     },
   });
 }
@@ -436,9 +550,21 @@ function renderApp(): void {
       session: state.activeSession,
       familiarSpots: state.familiarSpots,
       showDirectionIcons: state.showDirectionIcons,
+      autoSampleTrack: state.autoSampleTrack,
+      pendingWarpSuggestion: state.pendingWarpSuggestion,
       onRuleEvent: handlePlayRuleEvent,
       onSecretLocationCheck: handleSecretLocationCheck,
+      onRecordTrackPoint: handleRecordTrackPoint,
+      onToggleAutoSampleTrack: (enabled) => {
+        state.autoSampleTrack = enabled;
+      },
+      onStartTransitWarp: handleStartTransitWarp,
+      onAcceptWarpSuggestion: handleAcceptWarpSuggestion,
+      onDismissWarpSuggestion: handleDismissWarpSuggestion,
+      onRefillAdd: handleRefillAdd,
+      onRefillSwap: handleRefillSwap,
       onMemoChange: handleMemoChange,
+      onAddMemoPin: handleAddMemoPin,
       onToggleDirectionIcons: (visible) => {
         state.showDirectionIcons = visible;
       },

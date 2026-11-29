@@ -28,23 +28,38 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 export function attachDialogLightDismiss(dialog: HTMLDialogElement): void {
   dialog.setAttribute('closedby', 'any');
 
-  // Fallback for browsers without closedby attribute support (e.g. Safari)
+  // Fallback for browsers without closedby attribute support (e.g. Safari):
+  // Require both pointerdown and pointerup outside the dialog rect so text-selection drags don't dismiss.
   if (!('closedBy' in HTMLDialogElement.prototype)) {
-    dialog.addEventListener('click', (event) => {
-      if (event.target !== dialog) return;
+    const isOutside = (event: PointerEvent): boolean => {
       const rect = dialog.getBoundingClientRect();
-      const insideContent =
-        rect.top <= event.clientY &&
-        event.clientY <= rect.top + rect.height &&
-        rect.left <= event.clientX &&
-        event.clientX <= rect.left + rect.width;
-      if (insideContent) return;
-      dialog.close();
+      return (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      );
+    };
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (event) => {
+      pressedOutside = isOutside(event);
+    });
+    dialog.addEventListener('pointerup', (event) => {
+      if (pressedOutside && isOutside(event)) {
+        dialog.close();
+      }
+      pressedOutside = false;
     });
   }
 }
 
-export function requestOneShotPosition(): Promise<{ lat: number; lng: number }> {
+export interface OneShotPosition {
+  lat: number;
+  lng: number;
+  accuracyMeters?: number;
+}
+
+export function requestOneShotPosition(): Promise<OneShotPosition> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       reject(new Error('このブラウザでは位置情報（Geolocation API）が利用できません。'));
@@ -55,6 +70,9 @@ export function requestOneShotPosition(): Promise<{ lat: number; lng: number }> 
         resolve({
           lat: Number(position.coords.latitude.toFixed(6)),
           lng: Number(position.coords.longitude.toFixed(6)),
+          accuracyMeters: Number.isFinite(position.coords.accuracy)
+            ? Math.round(position.coords.accuracy)
+            : undefined,
         });
       },
       (err) => {

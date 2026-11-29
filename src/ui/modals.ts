@@ -773,3 +773,212 @@ export function openRuleCatalogModal(handlers: RuleCatalogModalHandlers): void {
   document.body.append(dialog);
   dialog.showModal();
 }
+
+export interface TransitWarpModalOptions {
+  title?: string;
+  description?: string;
+  initialLabel?: string;
+  confirmLabel?: string;
+  onConfirm: (label: string) => void;
+}
+
+export function openTransitWarpModal(options: TransitWarpModalOptions): void {
+  const existing = document.querySelector<HTMLDialogElement>('#sq-warp-dialog');
+  existing?.remove();
+
+  const dialog = el('dialog', {
+    id: 'sq-warp-dialog',
+    class: 'modal-dialog',
+    'aria-labelledby': 'warp-dialog-title',
+  });
+  attachDialogLightDismiss(dialog);
+
+  const labelInput = el('input', {
+    id: 'warp-route-label',
+    type: 'text',
+    placeholder: '例: 渋谷→新宿 山手線 / バス移動',
+    value: options.initialLabel ?? '',
+    autocomplete: 'off',
+    autofocus: true,
+  });
+
+  const cancelBtn = el(
+    'button',
+    { type: 'submit', value: 'cancel', class: 'btn btn--secondary' },
+    ['キャンセル'],
+  );
+  const confirmBtn = el(
+    'button',
+    { type: 'submit', value: 'confirm', class: 'btn btn--primary' },
+    [options.confirmLabel ?? '電車移動で区間を区切る'],
+  );
+
+  const closeBtn = el(
+    'button',
+    { type: 'button', class: 'btn btn--icon', 'aria-label': 'モーダルを閉じる' },
+    ['✕'],
+  );
+  closeBtn.addEventListener('click', () => dialog.close('cancel'));
+
+  const form = el('form', { method: 'dialog', class: 'modal-form' }, [
+    el('p', { class: 'muted-note' }, [
+      options.description ??
+        '電車・バス等で移動する区間を区切ります。次の位置記録から新しい徒歩区間として距離を積算します。',
+    ]),
+    el('div', { class: 'form-field' }, [
+      el('label', { for: 'warp-route-label' }, ['移動メモ（任意）']),
+      labelInput,
+    ]),
+    el('div', { class: 'modal-dialog__actions' }, [cancelBtn, confirmBtn]),
+  ]);
+
+  dialog.append(
+    el('div', { class: 'modal-dialog__inner' }, [
+      el('div', { class: 'modal-dialog__header' }, [
+        el('h2', { id: 'warp-dialog-title' }, [
+          options.title ?? '🚃 電車移動（ワープ）区間を区切る',
+        ]),
+        closeBtn,
+      ]),
+      el('div', { class: 'modal-dialog__body' }, [form]),
+    ]),
+  );
+
+  dialog.addEventListener('close', () => {
+    const result = dialog.returnValue;
+    dialog.returnValue = '';
+    if (result === 'confirm') {
+      options.onConfirm(labelInput.value.trim());
+    }
+    dialog.remove();
+  });
+
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+export interface RefillConfirmModalOptions {
+  action: 'add' | 'swap';
+  targetRuleTitle?: string;
+  penalty: number;
+  remainingPending: number;
+  hasExistingPenalty: boolean;
+  existingRuleScoreDelta?: number;
+  onConfirm: () => void;
+}
+
+export function openRefillConfirmModal(
+  options: RefillConfirmModalOptions,
+): void {
+  const existing = document.querySelector<HTMLDialogElement>(
+    '#sq-refill-dialog',
+  );
+  existing?.remove();
+
+  const dialog = el('dialog', {
+    id: 'sq-refill-dialog',
+    class: 'modal-dialog',
+    'aria-labelledby': 'refill-dialog-title',
+  });
+  attachDialogLightDismiss(dialog);
+
+  const isSwap = options.action === 'swap';
+  const titleText = isSwap
+    ? 'おかわり：クエストを入れ替える (Swap)'
+    : 'おかわり：新規クエストを追加する (Add)';
+
+  const costBadgeText =
+    options.penalty < 0
+      ? `コスト: ${options.penalty}pt`
+      : 'ペナルティなし（残り1枠以下優遇）';
+
+  const bodyLines: Array<HTMLElement | null> = [
+    el('div', { class: 'rule-card__badges' }, [
+      el(
+        'span',
+        {
+          class: `badge ${options.penalty < 0 ? 'badge--penalty' : 'badge--bonus'}`,
+        },
+        [costBadgeText],
+      ),
+      el('span', { class: 'badge badge--neutral' }, [
+        `未処理クエスト残り ${options.remainingPending} 件`,
+      ]),
+    ]),
+    isSwap && options.targetRuleTitle
+      ? el('p', { class: 'rule-card__desc' }, [
+          `「${options.targetRuleTitle}」を別の新規クエストへ入れ替えます。`,
+        ])
+      : el('p', { class: 'rule-card__desc' }, [
+          '現在のセッションに未出の新規クエストを1件追加します。',
+        ]),
+    options.hasExistingPenalty
+      ? el('p', { class: 'form-error' }, [
+          `このルールにはすでに減点（${options.existingRuleScoreDelta ?? 0}pt）が発生しています。入れ替えても発生済みの減点ログは保持され、入れ替えコスト（${options.penalty}pt）がかかります。`,
+        ])
+      : null,
+  ];
+
+  const cancelBtn = el(
+    'button',
+    {
+      type: 'submit',
+      value: 'cancel',
+      class: 'btn btn--secondary',
+      autofocus: options.penalty < 0,
+    },
+    ['キャンセル'],
+  );
+  const confirmBtn = el(
+    'button',
+    {
+      type: 'submit',
+      value: 'confirm',
+      class: options.penalty < 0 ? 'btn btn--accent' : 'btn btn--primary',
+      autofocus: options.penalty === 0,
+    },
+    [
+      isSwap
+        ? options.penalty < 0
+          ? `入れ替える (${options.penalty}pt)`
+          : '無料で入れ替える'
+        : options.penalty < 0
+          ? `追加する (${options.penalty}pt)`
+          : '無料で追加する',
+    ],
+  );
+
+  const closeBtn = el(
+    'button',
+    { type: 'button', class: 'btn btn--icon', 'aria-label': 'モーダルを閉じる' },
+    ['✕'],
+  );
+  closeBtn.addEventListener('click', () => dialog.close('cancel'));
+
+  const form = el('form', { method: 'dialog', class: 'modal-form' }, [
+    ...bodyLines,
+    el('div', { class: 'modal-dialog__actions' }, [cancelBtn, confirmBtn]),
+  ]);
+
+  dialog.append(
+    el('div', { class: 'modal-dialog__inner' }, [
+      el('div', { class: 'modal-dialog__header' }, [
+        el('h2', { id: 'refill-dialog-title' }, [titleText]),
+        closeBtn,
+      ]),
+      el('div', { class: 'modal-dialog__body' }, [form]),
+    ]),
+  );
+
+  dialog.addEventListener('close', () => {
+    const result = dialog.returnValue;
+    dialog.returnValue = '';
+    if (result === 'confirm') {
+      options.onConfirm();
+    }
+    dialog.remove();
+  });
+
+  document.body.append(dialog);
+  dialog.showModal();
+}

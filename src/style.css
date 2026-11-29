@@ -550,6 +550,64 @@ textarea:focus-visible,
   text-align: center;
 }
 
+.status-strip--4 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+@container main-area (inline-size > 30rem) {
+  .status-strip--4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.refill-strip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  background: linear-gradient(180deg, #fafaf7 0%, #ffffff 100%);
+}
+
+.refill-strip__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  flex: 1;
+  min-inline-size: 13rem;
+}
+
+.refill-strip__title {
+  font-size: 0.88rem;
+  color: var(--text-primary);
+}
+
+.warp-prompt-banner {
+  border: 1px solid #f59e0b;
+  background: var(--hint-soft);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  padding: 0.7rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.warp-prompt-banner__text {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--hint);
+}
+
+.modal-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.25rem;
+}
+
 .status-strip__item {
   display: flex;
   flex-direction: column;
@@ -648,6 +706,19 @@ textarea:focus-visible,
   inline-size: 1.15rem;
   block-size: 1.15rem;
   accent-color: var(--brand);
+  margin: 0;
+  cursor: pointer;
+}
+
+.toggle-control input[type='checkbox'][switch] {
+  inline-size: auto;
+  block-size: auto;
+  accent-color: var(--brand);
+}
+
+.toggle-control input[type='checkbox'][switch]:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 4px;
 }
 
 .map-canvas {
