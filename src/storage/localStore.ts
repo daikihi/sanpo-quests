@@ -156,6 +156,14 @@ export function deleteSessionFromHistory(
   return next;
 }
 
+export function clearSessionHistory(
+  storage?: StorageLike,
+): GeneratedSession[] {
+  const store = resolveStorage(storage);
+  writeJson(store, STORAGE_KEYS.SESSION_HISTORY, []);
+  return [];
+}
+
 // --- Recent Rule IDs (duplicate suppression) ---
 
 export function loadRecentRuleIds(storage?: StorageLike): string[] {
@@ -308,7 +316,7 @@ export function loadLastConfig(storage?: StorageLike): SessionConfig | null {
 
 // --- Formatters & Import / Export ---
 
-function formatDateTimeJa(iso?: string): string {
+export function formatDateTimeJa(iso?: string): string {
   if (!iso) return '-';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

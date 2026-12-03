@@ -28,6 +28,7 @@ export interface ResultViewProps {
   showDirectionIcons?: boolean;
   onSelectSession: (sessionId: string) => void;
   onDeleteHistory: (sessionId: string) => void;
+  onClearAllHistory: () => void;
   onRetroactiveRuleEvent: (
     sessionId: string,
     ruleId: string,
@@ -629,6 +630,7 @@ export function mountResultView(props: ResultViewProps): MountedResultView {
         (item.totalDistanceMeters ?? 0) > 0
           ? ` / ${formatDistance(item.totalDistanceMeters)}`
           : '';
+      const dateLabel = formatDateShort(item.completedAt ?? item.createdAt);
       const selectBtn = el(
         'button',
         {
@@ -637,9 +639,7 @@ export function mountResultView(props: ResultViewProps): MountedResultView {
         },
         [
           el('div', { class: 'history-row__info' }, [
-            el('strong', {}, [
-              `${formatDateShort(item.completedAt ?? item.createdAt)} · ${item.totalScore}pt`,
-            ]),
+            el('strong', {}, [`${dateLabel} · ${item.totalScore}pt`]),
             el('span', { class: 'history-row__meta' }, [
               `${DIFFICULTY_LABELS[item.config.difficulty]} / ${REVEAL_MODE_LABELS[item.config.revealMode]} / 縛り${item.rules.length}件${distBadge}`,
             ]),
@@ -653,17 +653,29 @@ export function mountResultView(props: ResultViewProps): MountedResultView {
         {
           type: 'button',
           class: 'btn btn--ghost-danger btn--sm',
-          'aria-label': '履歴を削除',
+          'aria-label': `${dateLabel}（${item.totalScore}pt）の散歩履歴を削除`,
         },
         ['削除'],
       );
       deleteBtn.addEventListener('click', () => {
         props.onDeleteHistory(item.id);
-        showToast('履歴を削除しました', 'info');
       });
 
       list.append(el('div', { class: 'history-item' }, [selectBtn, deleteBtn]));
     }
+
+    const clearAllBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn--ghost-danger btn--sm',
+        'aria-label': `散歩履歴をすべて消去（全${history.length}件）`,
+      },
+      ['散歩履歴をすべて消去'],
+    );
+    clearAllBtn.addEventListener('click', () => {
+      props.onClearAllHistory();
+    });
 
     stack.append(
       el('section', { class: 'card' }, [
@@ -680,6 +692,12 @@ export function mountResultView(props: ResultViewProps): MountedResultView {
           })(),
         ]),
         list,
+        el('div', { class: 'history-card__footer' }, [
+          el('span', { class: 'helper-text' }, [
+            '削除時は確認ダイアログが表示されます',
+          ]),
+          clearAllBtn,
+        ]),
       ]),
     );
   }

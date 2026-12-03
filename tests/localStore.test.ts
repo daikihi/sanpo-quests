@@ -7,6 +7,7 @@ import type { FamiliarSpot, RuleDefinition } from '../src/domain/types.ts';
 import {
   appendCompletedSession,
   clearActiveSession,
+  clearSessionHistory,
   createMemoryStorage,
   deleteCustomRule,
   deleteFamiliarSpot,
@@ -17,10 +18,12 @@ import {
   loadActiveSession,
   loadCustomRules,
   loadFamiliarSpots,
+  loadLastConfig,
   loadRecentRuleIds,
   loadSessionHistory,
   recordRecentRuleIds,
   saveActiveSession,
+  saveLastConfig,
   upsertCustomRule,
   upsertFamiliarSpot,
 } from '../src/storage/localStore.ts';
@@ -88,6 +91,70 @@ describe('localStore session & history persistence', () => {
 
     deleteSessionFromHistory('hist-1', storage);
     expect(loadSessionHistory(storage).map((h) => h.id)).toEqual(['hist-2']);
+  });
+
+  it('clears all walk history without deleting spots, custom rules, recent rules, active session, or last config', () => {
+    const storage = createMemoryStorage();
+    const s1 = createGeneratedSession(ALL_RULES, {
+      id: 'hist-clear-1',
+      config: {
+        ruleCount: 2,
+        difficulty: 'standard',
+        revealMode: 'open',
+        walkMode: 'solo',
+        excludedCategories: [],
+      },
+      rng: () => 0.2,
+    });
+    const active = createGeneratedSession(ALL_RULES, {
+      id: 'active-keep-1',
+      config: s1.config,
+      rng: () => 0.4,
+    });
+
+    appendCompletedSession({ ...s1, status: 'completed' }, storage);
+    saveActiveSession({ ...active, status: 'active' }, storage);
+    saveLastConfig(s1.config, storage);
+    recordRecentRuleIds(['rule-a', 'rule-b'], storage);
+    upsertFamiliarSpot(
+      {
+        id: 'spot-keep-1',
+        name: '最寄り駅',
+        lat: 35.6812,
+        lng: 139.7671,
+        radiusMeters: 300,
+      },
+      storage,
+    );
+    upsertCustomRule(
+      {
+        id: 'custom-keep-1',
+        title: '商店街で鯛焼きを買う',
+        hintTitle: '甘味スポット',
+        description: '商店街で鯛焼きを1つ買う',
+        category: 'waypoint',
+        familiarity: 'any',
+        scoringType: 'bonus',
+        baseBonus: 25,
+        basePenalty: 0,
+        minDifficulty: 'light',
+        supportedModes: ['solo', 'pair'],
+        excludes: [],
+        evaluator: { kind: 'manual', bonusLabel: '購入' },
+      },
+      storage,
+    );
+
+    const cleared = clearSessionHistory(storage);
+    expect(cleared).toEqual([]);
+    expect(loadSessionHistory(storage)).toEqual([]);
+
+    // Non-history data must remain intact
+    expect(loadActiveSession(storage)?.id).toBe('active-keep-1');
+    expect(loadLastConfig(storage)).toEqual(s1.config);
+    expect(loadRecentRuleIds(storage)).toEqual(['rule-a', 'rule-b']);
+    expect(loadFamiliarSpots(storage).map((s) => s.id)).toEqual(['spot-keep-1']);
+    expect(loadCustomRules(storage).map((r) => r.id)).toEqual(['custom-keep-1']);
   });
 
   it('tracks recent rule IDs with deduplication and max cap', () => {

@@ -29,11 +29,18 @@ import type {
   SessionConfig,
 } from './domain/types.ts';
 import {
+  buildHistoryDeleteConfirmContent,
+  cancelPendingHistoryDelete,
+  confirmPendingHistoryDelete,
+  requestClearAllHistory,
+  requestSingleHistoryDelete,
+  type HistoryDeleteTarget,
+} from './storage/historyDelete.ts';
+import {
   appendCompletedSession,
   clearActiveSession,
   deleteCustomRule,
   deleteFamiliarSpot,
-  deleteSessionFromHistory,
   loadActiveSession,
   loadCustomRules,
   loadFamiliarSpots,
@@ -51,6 +58,7 @@ import { el, showToast } from './ui/dom.ts';
 import { renderDrawView } from './ui/drawView.ts';
 import { mountMapTabView, type MountedMapTabView } from './ui/mapTabView.ts';
 import {
+  openHistoryDeleteConfirmModal,
   openImportModal,
   openRuleCatalogModal,
   openSpotsModal,
@@ -69,6 +77,7 @@ interface AppState {
   activeSession: GeneratedSession | null;
   history: GeneratedSession[];
   selectedResultId: string | null;
+  pendingHistoryDelete: HistoryDeleteTarget;
   familiarSpots: FamiliarSpot[];
   customRules: RuleDefinition[];
   showDirectionIcons: boolean;
@@ -95,6 +104,7 @@ const state: AppState = {
   activeSession: savedActive,
   history: savedHistory,
   selectedResultId: savedHistory[0]?.id ?? null,
+  pendingHistoryDelete: null,
   familiarSpots: loadFamiliarSpots(),
   customRules: loadCustomRules(),
   showDirectionIcons: false, // Default OFF per specification
@@ -474,12 +484,71 @@ function handleRetroactiveRuleEvent(
   renderApp();
 }
 
-function handleDeleteHistory(sessionId: string): void {
-  state.history = deleteSessionFromHistory(sessionId);
-  if (state.selectedResultId === sessionId) {
-    state.selectedResultId = state.history[0]?.id ?? null;
+function openPendingHistoryDeleteConfirm(): void {
+  if (!state.pendingHistoryDelete) return;
+  const content = buildHistoryDeleteConfirmContent(
+    state.pendingHistoryDelete,
+    state.history,
+  );
+  if (!content) {
+    state.pendingHistoryDelete = null;
+    return;
   }
-  renderApp();
+
+  openHistoryDeleteConfirmModal({
+    content,
+    onConfirm: () => {
+      const result = confirmPendingHistoryDelete({
+        history: state.history,
+        selectedResultId: state.selectedResultId,
+        pendingDelete: state.pendingHistoryDelete,
+      });
+      state.history = result.state.history;
+      state.selectedResultId = result.state.selectedResultId;
+      state.pendingHistoryDelete = result.state.pendingDelete;
+
+      if (result.deletedKind === 'single') {
+        showToast('散歩履歴を1件削除しました', 'info');
+      } else if (result.deletedKind === 'all') {
+        showToast(
+          `散歩履歴をすべて削除しました（${result.deletedCount}件）`,
+          'info',
+        );
+      }
+      renderApp();
+    },
+    onCancel: () => {
+      const next = cancelPendingHistoryDelete({
+        history: state.history,
+        selectedResultId: state.selectedResultId,
+        pendingDelete: state.pendingHistoryDelete,
+      });
+      state.pendingHistoryDelete = next.pendingDelete;
+    },
+  });
+}
+
+function handleRequestDeleteHistory(sessionId: string): void {
+  const next = requestSingleHistoryDelete(
+    {
+      history: state.history,
+      selectedResultId: state.selectedResultId,
+      pendingDelete: state.pendingHistoryDelete,
+    },
+    sessionId,
+  );
+  state.pendingHistoryDelete = next.pendingDelete;
+  openPendingHistoryDeleteConfirm();
+}
+
+function handleRequestClearAllHistory(): void {
+  const next = requestClearAllHistory({
+    history: state.history,
+    selectedResultId: state.selectedResultId,
+    pendingDelete: state.pendingHistoryDelete,
+  });
+  state.pendingHistoryDelete = next.pendingDelete;
+  openPendingHistoryDeleteConfirm();
 }
 
 function handleOpenCatalog(): void {
@@ -639,7 +708,8 @@ function renderApp(): void {
         state.selectedResultId = id;
         renderApp();
       },
-      onDeleteHistory: handleDeleteHistory,
+      onDeleteHistory: handleRequestDeleteHistory,
+      onClearAllHistory: handleRequestClearAllHistory,
       onRetroactiveRuleEvent: handleRetroactiveRuleEvent,
       onStartNewWalk: () => switchTab('draw'),
     });

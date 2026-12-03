@@ -12,6 +12,7 @@ import {
   type WalkMode,
 } from '../domain/types.ts';
 import { resolveRule } from '../domain/generator.ts';
+import type { HistoryDeleteConfirmContent } from '../storage/historyDelete.ts';
 import { importSessionJson } from '../storage/localStore.ts';
 import {
   attachDialogLightDismiss,
@@ -975,6 +976,130 @@ export function openRefillConfirmModal(
     dialog.returnValue = '';
     if (result === 'confirm') {
       options.onConfirm();
+    }
+    dialog.remove();
+  });
+
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+export interface HistoryDeleteConfirmModalOptions {
+  content: HistoryDeleteConfirmContent;
+  onConfirm: () => void;
+  onCancel?: () => void;
+}
+
+export function openHistoryDeleteConfirmModal(
+  options: HistoryDeleteConfirmModalOptions,
+): void {
+  const existing = document.querySelector<HTMLDialogElement>(
+    '#sq-history-delete-dialog',
+  );
+  existing?.remove();
+
+  const { content } = options;
+  const isBulk = content.kind === 'all';
+
+  const dialog = el('dialog', {
+    id: 'sq-history-delete-dialog',
+    class: `modal-dialog modal-dialog--confirm${isBulk ? ' modal-dialog--danger' : ''}`,
+    'aria-labelledby': 'history-delete-dialog-title',
+    'aria-describedby': 'history-delete-dialog-desc',
+  });
+  attachDialogLightDismiss(dialog);
+
+  const previewNode = content.preview
+    ? el('div', { class: 'confirm-target-card' }, [
+        el('div', { class: 'confirm-target-card__top' }, [
+          el('strong', { class: 'confirm-target-card__date' }, [
+            content.preview.dateLabel,
+          ]),
+          el('span', { class: 'badge badge--category' }, [
+            content.preview.scoreLabel,
+          ]),
+        ]),
+        el('p', { class: 'confirm-target-card__summary' }, [
+          content.preview.summaryLabel,
+        ]),
+        content.preview.memoExcerpt
+          ? el('p', { class: 'confirm-target-card__memo' }, [
+              `メモ: ${content.preview.memoExcerpt}`,
+            ])
+          : null,
+      ])
+    : null;
+
+  const warningNode = content.warning
+    ? el('div', { class: 'confirm-warning', role: 'alert' }, [
+        el('strong', { class: 'confirm-warning__title' }, [
+          `⚠️ 全${content.targetCount}件の散歩履歴が完全に削除されます`,
+        ]),
+        el('p', { class: 'confirm-warning__body' }, [content.warning]),
+      ])
+    : null;
+
+  const cancelBtn = el(
+    'button',
+    {
+      type: 'submit',
+      value: 'cancel',
+      class: 'btn btn--secondary',
+      autofocus: true,
+    },
+    [content.cancelLabel],
+  );
+
+  const confirmBtn = el(
+    'button',
+    {
+      type: 'submit',
+      value: 'confirm',
+      class: 'btn btn--danger',
+    },
+    [content.confirmLabel],
+  );
+
+  const closeBtn = el(
+    'button',
+    { type: 'button', class: 'btn btn--icon', 'aria-label': 'モーダルを閉じる' },
+    ['✕'],
+  );
+  closeBtn.addEventListener('click', () => dialog.close('cancel'));
+
+  const form = el('form', { method: 'dialog', class: 'modal-form' }, [
+    el('p', { id: 'history-delete-dialog-desc', class: 'rule-card__desc' }, [
+      content.lead,
+    ]),
+    previewNode,
+    warningNode,
+    el('p', { class: 'helper-text' }, [content.scopeNote]),
+    el('div', { class: 'modal-dialog__actions modal-dialog__actions--confirm' }, [
+      cancelBtn,
+      confirmBtn,
+    ]),
+  ]);
+
+  dialog.append(
+    el('div', { class: 'modal-dialog__inner' }, [
+      el('div', { class: 'modal-dialog__header' }, [
+        el('h2', { id: 'history-delete-dialog-title' }, [content.title]),
+        closeBtn,
+      ]),
+      el('div', { class: 'modal-dialog__body' }, [form]),
+    ]),
+  );
+
+  let handled = false;
+  dialog.addEventListener('close', () => {
+    if (handled) return;
+    handled = true;
+    const result = dialog.returnValue;
+    dialog.returnValue = '';
+    if (result === 'confirm') {
+      options.onConfirm();
+    } else {
+      options.onCancel?.();
     }
     dialog.remove();
   });

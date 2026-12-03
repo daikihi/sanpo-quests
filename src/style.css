@@ -429,6 +429,21 @@ textarea:focus-visible,
   color: var(--penalty);
 }
 
+.btn--ghost-danger:hover:not(:disabled) {
+  background: var(--penalty-soft);
+}
+
+.btn--danger {
+  background: var(--penalty);
+  border-color: var(--penalty);
+  color: #ffffff;
+}
+
+.btn--danger:hover:not(:disabled) {
+  background: #9f1239;
+  border-color: #9f1239;
+}
+
 .btn--pinned {
   background: var(--hint-soft);
   border-color: #f59e0b;
@@ -1097,6 +1112,16 @@ textarea:focus-visible,
   color: var(--text-muted);
 }
 
+.history-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
 /* Forms */
 .form-field {
   display: flex;
@@ -1172,6 +1197,90 @@ dialog.modal-dialog {
 
 dialog.modal-dialog--wide {
   inline-size: min(40rem, calc(100vw - 1.5rem));
+}
+
+dialog.modal-dialog--confirm {
+  inline-size: min(28rem, calc(100vw - 1.5rem));
+}
+
+dialog.modal-dialog--danger {
+  border-color: #fda4af;
+}
+
+.confirm-target-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-page);
+}
+
+.confirm-target-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.confirm-target-card__date {
+  font-size: 0.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirm-target-card__summary {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.confirm-target-card__memo {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  padding: 0.4rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.confirm-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid #fda4af;
+  background: var(--penalty-soft);
+  color: var(--penalty);
+}
+
+.confirm-warning__title {
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+.confirm-warning__body {
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.modal-dialog__actions--confirm {
+  gap: 0.65rem;
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 30rem) {
+  .modal-dialog__actions--confirm {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .modal-dialog__actions--confirm .btn {
+    inline-size: 100%;
+  }
 }
 
 .add-rule-details {
