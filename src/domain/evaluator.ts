@@ -206,6 +206,23 @@ export function evaluateRuleEvent(
       const details: string[] = [`${nextCount}${evaluator.unitLabel}`];
 
       if (
+        evaluator.perOccurrenceBonus &&
+        canApplyBonus(
+          state,
+          rule.unitBonus,
+          evaluator.maxBonusApplications ?? evaluator.targetCount,
+        )
+      ) {
+        bonusApplied = 1;
+        scoreDelta += rule.unitBonus;
+        details.push(
+          evaluator.targetCount !== undefined &&
+            nextCount === evaluator.targetCount
+            ? `目標到達 +${rule.unitBonus}pt`
+            : `発見加点 +${rule.unitBonus}pt`,
+        );
+      } else if (
+        !evaluator.perOccurrenceBonus &&
         evaluator.targetCount !== undefined &&
         nextCount >= evaluator.targetCount &&
         canApplyBonus(
@@ -356,6 +373,60 @@ export function evaluateRuleEvent(
     }
 
     case 'session_rule': {
+      if (event.type === 'MARK_BONUS') {
+        if (evaluator.maxDurationMinutes !== undefined) {
+          return state;
+        }
+        if (
+          !canApplyBonus(
+            state,
+            rule.unitBonus,
+            evaluator.maxBonusApplications ?? 1,
+          )
+        ) {
+          return state;
+        }
+        return appendLog(state, {
+          type: 'MARK_BONUS',
+          timestamp,
+          bonusApplied: 1,
+          penaltyApplied: 0,
+          counterDelta: 0,
+          scoreDelta: rule.unitBonus,
+          detail:
+            event.note ??
+            `${evaluator.bonusLabel ?? '完走達成'} (+${rule.unitBonus}pt)`,
+          point: event.point,
+        });
+      }
+
+      if (event.type === 'MARK_PENALTY') {
+        if (evaluator.maxDurationMinutes !== undefined) {
+          return state;
+        }
+        if (
+          !canApplyPenalty(
+            state,
+            rule.unitPenalty,
+            evaluator.maxPenaltyApplications,
+          )
+        ) {
+          return state;
+        }
+        return appendLog(state, {
+          type: 'MARK_PENALTY',
+          timestamp,
+          bonusApplied: 0,
+          penaltyApplied: 1,
+          counterDelta: 0,
+          scoreDelta: rule.unitPenalty,
+          detail:
+            event.note ??
+            `${evaluator.penaltyLabel ?? '違反'} (${rule.unitPenalty}pt)`,
+          point: event.point,
+        });
+      }
+
       if (event.type !== 'COMPLETE_SESSION') {
         return state;
       }

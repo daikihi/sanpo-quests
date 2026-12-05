@@ -37,6 +37,9 @@ export function isRulePending(
       return !state.evaluated;
     case 'counter':
       if (ev.targetCount !== undefined) {
+        if (ev.perOccurrenceBonus) {
+          return state.counterValue < ev.targetCount;
+        }
         return state.bonusCount === 0 && state.counterValue < ev.targetCount;
       }
       return !state.evaluated;

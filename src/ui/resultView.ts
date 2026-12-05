@@ -439,7 +439,12 @@ export function mountResultView(props: ResultViewProps): MountedResultView {
       ((state?.bonusCount ?? 0) > 0 && (state?.penaltyCount ?? 0) > 0);
 
     const adjustBar = el('div', { class: 'eval-actions' });
-    if (rule.evaluator.kind === 'manual') {
+    if (
+      rule.evaluator.kind === 'manual' ||
+      (rule.evaluator.kind === 'session_rule' &&
+        rule.evaluator.maxDurationMinutes === undefined &&
+        rule.unitPenalty < 0)
+    ) {
       if (rule.unitBonus > 0) {
         const bBtn = el(
           'button',

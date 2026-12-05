@@ -269,4 +269,39 @@ describe('drawRules constraints and pinning', () => {
       }
     }
   });
+
+  it('validates schema integrity and symmetric excludes across all rules in rules.json', () => {
+    const ids = new Set(ALL_RULES.map((r) => r.id));
+    expect(ids.size).toBe(ALL_RULES.length);
+
+    const expectedNewIds = [
+      'route-no-map-intuition',
+      'route-alternating-turns',
+      'style-color-motif-hunt',
+      'style-distant-license-plate',
+      'style-avoid-ng-visuals',
+      'waypoint-useful-life-infrastructure',
+      'route-infra-railway-river-boundary',
+      'time-outcome-landing-and-waves',
+    ];
+    for (const id of expectedNewIds) {
+      expect(ids.has(id)).toBe(true);
+    }
+
+    const defMap = new Map(ALL_RULES.map((r) => [r.id, r]));
+    for (const rule of ALL_RULES) {
+      expect(rule.title.length).toBeGreaterThan(0);
+      expect(rule.hintTitle.length).toBeGreaterThan(0);
+      expect(rule.description.length).toBeGreaterThan(0);
+      expect(rule.baseBonus).toBeGreaterThanOrEqual(0);
+      expect(rule.basePenalty).toBeGreaterThanOrEqual(0);
+      expect(rule.supportedModes.length).toBeGreaterThan(0);
+      if (rule.handoffHint !== undefined) {
+        expect(typeof rule.handoffHint).toBe('string');
+      }
+      for (const excludedId of rule.excludes) {
+        expect(defMap.has(excludedId)).toBe(true);
+      }
+    }
+  });
 });

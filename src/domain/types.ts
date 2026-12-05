@@ -97,6 +97,7 @@ export interface CounterEvaluatorConfig {
   targetCountParam?: string;
   maxAllowedCount?: number;
   maxAllowedCountParam?: string;
+  perOccurrenceBonus?: boolean;
   maxBonusApplications?: number;
   maxPenaltyApplications?: number;
 }
@@ -116,6 +117,10 @@ export interface SessionRuleEvaluatorConfig {
   maxDurationMinutesParam?: string;
   requireCompletion?: boolean;
   actionLabel?: string;
+  bonusLabel?: string;
+  penaltyLabel?: string;
+  maxBonusApplications?: number;
+  maxPenaltyApplications?: number;
 }
 
 export type RuleEvaluatorConfig =

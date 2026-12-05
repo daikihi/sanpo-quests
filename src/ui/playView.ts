@@ -152,6 +152,21 @@ function renderRuleActionButtons(
           : '終了時に完走ステータスで自動判定',
       ]),
     );
+    if (ev.maxDurationMinutes === undefined && rule.unitPenalty < 0) {
+      const penBtn = el(
+        'button',
+        { type: 'button', class: 'btn btn--penalty' },
+        [
+          isHintMode
+            ? '− 違反を記録'
+            : `− ${ev.penaltyLabel ?? '違反'} (${rule.unitPenalty}pt)`,
+        ],
+      );
+      penBtn.addEventListener('click', () =>
+        onEvent({ type: 'MARK_PENALTY', timestamp: new Date().toISOString() }),
+      );
+      row.append(penBtn);
+    }
   }
 
   if (canSwap) {

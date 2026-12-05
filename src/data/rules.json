@@ -118,7 +118,7 @@
     "basePenalty": 25,
     "minDifficulty": "standard",
     "supportedModes": ["solo", "pair"],
-    "excludes": ["route-no-river-parallel"],
+    "excludes": ["route-no-river-parallel", "route-infra-railway-river-boundary"],
     "evaluator": {
       "kind": "manual",
       "bonusLabel": "線路を跨がず完走した",
@@ -141,7 +141,7 @@
     "basePenalty": 20,
     "minDifficulty": "light",
     "supportedModes": ["solo", "pair"],
-    "excludes": ["route-no-rail-crossing"],
+    "excludes": ["route-no-rail-crossing", "route-infra-railway-river-boundary"],
     "evaluator": {
       "kind": "manual",
       "bonusLabel": "河川と並走せず完走した",
@@ -236,7 +236,7 @@
     "basePenalty": 20,
     "minDifficulty": "standard",
     "supportedModes": ["solo", "pair"],
-    "excludes": [],
+    "excludes": ["route-infra-railway-river-boundary"],
     "evaluator": {
       "kind": "counter",
       "unitLabel": "回",
@@ -321,7 +321,7 @@
     "basePenalty": 0,
     "minDifficulty": "light",
     "supportedModes": ["solo", "pair"],
-    "excludes": [],
+    "excludes": ["style-color-motif-hunt"],
     "evaluator": {
       "kind": "manual",
       "bonusLabel": "テーマカラーの被写体を見つけた",
@@ -342,7 +342,7 @@
     "basePenalty": 0,
     "minDifficulty": "light",
     "supportedModes": ["pair"],
-    "excludes": [],
+    "excludes": ["route-one-side-turns", "route-alternating-turns"],
     "evaluator": {
       "kind": "manual",
       "bonusLabel": "交互ルート選択を達成",
@@ -439,7 +439,7 @@
     "basePenalty": 20,
     "minDifficulty": "light",
     "supportedModes": ["solo", "pair"],
-    "excludes": ["time-area-slow-walk"],
+    "excludes": ["time-area-slow-walk", "time-outcome-landing-and-waves"],
     "evaluator": {
       "kind": "session_rule",
       "maxDurationMinutes": 60,
@@ -517,7 +517,7 @@
     "basePenalty": 15,
     "minDifficulty": "standard",
     "supportedModes": ["solo", "pair"],
-    "excludes": ["pace-pair-turn-taking"],
+    "excludes": ["pace-pair-turn-taking", "route-alternating-turns"],
     "evaluator": {
       "kind": "manual",
       "bonusLabel": "片側ターンを守り切った",
@@ -653,7 +653,7 @@
     "basePenalty": 20,
     "minDifficulty": "standard",
     "supportedModes": ["solo", "pair"],
-    "excludes": [],
+    "excludes": ["route-no-map-intuition"],
     "evaluator": {
       "kind": "counter",
       "unitLabel": "回",
@@ -923,7 +923,7 @@
     "basePenalty": 0,
     "minDifficulty": "light",
     "supportedModes": ["solo", "pair"],
-    "excludes": [],
+    "excludes": ["style-distant-license-plate"],
     "evaluator": {
       "kind": "manual",
       "bonusLabel": "近県外ナンバーを発見した",
@@ -944,7 +944,7 @@
     "basePenalty": 0,
     "minDifficulty": "light",
     "supportedModes": ["solo", "pair"],
-    "excludes": [],
+    "excludes": ["style-distant-license-plate"],
     "evaluator": {
       "kind": "manual",
       "bonusLabel": "超遠方・離島ナンバーを発見した",
@@ -952,5 +952,198 @@
     },
     "tags": ["license-plate", "observation", "rare", "island"],
     "handoffHint": "license-plate-far-island"
+  },
+  {
+    "id": "route-no-map-intuition",
+    "title": "地図を見ずに直感でゴールへ向かう",
+    "hintTitle": "ナビ・地図封印の進行チャレンジ",
+    "description": "歩き始めたらルート検索や地図確認を控え、直感だけで目標エリアや駅を目指す。途中で地図を見たら減点、到達できたら加点。",
+    "category": "route",
+    "familiarity": "any",
+    "scoringType": "hybrid",
+    "baseBonus": 35,
+    "basePenalty": 15,
+    "minDifficulty": "standard",
+    "supportedModes": ["solo", "pair"],
+    "excludes": ["constraint-no-map-app"],
+    "evaluator": {
+      "kind": "manual",
+      "bonusLabel": "直感でゴールに到達した",
+      "penaltyLabel": "途中で地図を確認した",
+      "maxBonusApplications": 1,
+      "maxPenaltyApplications": 3
+    },
+    "tags": ["攻め", "直感", "ルート選定"],
+    "handoffHint": "no-map-intuition"
+  },
+  {
+    "id": "route-alternating-turns",
+    "title": "交差点で右折と左折を交互に繰り返す",
+    "hintTitle": "曲がり方のリズム縛り",
+    "description": "曲がれる交差点では右折→左折→右折の順で進む。順番が崩れたり直進が続いたりしたら減点。",
+    "category": "route",
+    "familiarity": "any",
+    "scoringType": "penalty",
+    "baseBonus": 0,
+    "basePenalty": 15,
+    "minDifficulty": "hard",
+    "supportedModes": ["solo", "pair"],
+    "excludes": ["route-one-side-turns", "pace-pair-turn-taking"],
+    "evaluator": {
+      "kind": "counter",
+      "unitLabel": "回",
+      "actionLabel": "順番崩れ・連続直進 (+1)",
+      "maxAllowedCount": 0,
+      "maxPenaltyApplications": 5
+    },
+    "tags": ["攻め", "リズム", "経路"],
+    "handoffHint": "alternating-turns"
+  },
+  {
+    "id": "style-color-motif-hunt",
+    "title": "指定の「色・形」の被写体を3つ見つける",
+    "hintTitle": "街中の色や形を探す観察お題",
+    "description": "赤色・丸いもの・レトロな文字など、決めたテーマの被写体を見つけたらカウントして加点。",
+    "category": "pace_style",
+    "familiarity": "any",
+    "scoringType": "bonus",
+    "baseBonus": 15,
+    "basePenalty": 0,
+    "minDifficulty": "light",
+    "supportedModes": ["solo", "pair"],
+    "excludes": ["pace-color-scavenger"],
+    "evaluator": {
+      "kind": "counter",
+      "unitLabel": "件",
+      "actionLabel": "被写体を発見 (+1)",
+      "targetCount": 3,
+      "perOccurrenceBonus": true,
+      "maxBonusApplications": 3
+    },
+    "tags": ["日常", "観察", "被写体探し"],
+    "handoffHint": "color-motif-hunt"
+  },
+  {
+    "id": "style-distant-license-plate",
+    "title": "超遠方ナンバーの車を見つける",
+    "hintTitle": "レア車両・遠方ナンバー発見お題",
+    "description": "現在の地方ブロック外（東京なら関東1都6県以外など）のナンバープレートを見かけたら加点。",
+    "category": "pace_style",
+    "familiarity": "any",
+    "scoringType": "bonus",
+    "baseBonus": 25,
+    "basePenalty": 0,
+    "minDifficulty": "light",
+    "supportedModes": ["solo", "pair"],
+    "excludes": ["pace-license-plate-regional", "pace-license-plate-far-island"],
+    "evaluator": {
+      "kind": "counter",
+      "unitLabel": "台",
+      "actionLabel": "遠方ナンバーを発見 (+1)",
+      "targetCount": 1,
+      "perOccurrenceBonus": true,
+      "maxBonusApplications": 2
+    },
+    "tags": ["遭遇", "レア発見", "ナンバープレート"],
+    "handoffHint": "distant-license-plate"
+  },
+  {
+    "id": "style-avoid-ng-visuals",
+    "title": "大手コンビニ看板・カラーコーンを見たら減点",
+    "hintTitle": "視界に入る特定モチーフの回避縛り",
+    "description": "指定されたNGモチーフが視界に入ったら1回ごとに減点。裏道や公園を選んで視界から外す。",
+    "category": "pace_style",
+    "familiarity": "any",
+    "scoringType": "penalty",
+    "baseBonus": 0,
+    "basePenalty": 10,
+    "minDifficulty": "standard",
+    "supportedModes": ["solo", "pair"],
+    "excludes": [],
+    "evaluator": {
+      "kind": "manual",
+      "penaltyLabel": "NGモチーフが視界に入った",
+      "maxPenaltyApplications": 5
+    },
+    "tags": ["見たら減点", "観察", "回避"],
+    "handoffHint": "avoid-ng-visuals"
+  },
+  {
+    "id": "waypoint-useful-life-infrastructure",
+    "title": "AED・公衆トイレ・避難場所など「役立つ設備」を2つ見つける",
+    "hintTitle": "もしもの時に役立つ街の設備探し",
+    "description": "AED、公衆トイレ、公衆電話、避難場所・給水スポットなど、知っておくと役立つ設備を見つけたら加点。",
+    "category": "waypoint",
+    "familiarity": "any",
+    "scoringType": "bonus",
+    "baseBonus": 20,
+    "basePenalty": 0,
+    "minDifficulty": "light",
+    "supportedModes": ["solo", "pair"],
+    "excludes": [],
+    "evaluator": {
+      "kind": "counter",
+      "unitLabel": "箇所",
+      "actionLabel": "役立つ設備を発見 (+1)",
+      "targetCount": 2,
+      "perOccurrenceBonus": true,
+      "maxBonusApplications": 2
+    },
+    "tags": ["AED", "防災", "生活インフラ", "実用"],
+    "handoffHint": "useful-life-infrastructure"
+  },
+  {
+    "id": "route-infra-railway-river-boundary",
+    "title": "鉄道横断・河川並走・自治体境界越えを意識して歩く",
+    "hintTitle": "鉄道・河川・境界のインフラ攻略",
+    "description": "線路を横断しない、川と並走しない、境界線を越えすぎないなど、地形・インフラの境界を意識して完走したら加点。",
+    "category": "route",
+    "familiarity": "any",
+    "scoringType": "hybrid",
+    "baseBonus": 30,
+    "basePenalty": 15,
+    "minDifficulty": "standard",
+    "supportedModes": ["solo", "pair"],
+    "excludes": [
+      "route-no-rail-crossing",
+      "route-no-river-parallel",
+      "constraint-municipality-border"
+    ],
+    "evaluator": {
+      "kind": "session_rule",
+      "requireCompletion": true,
+      "actionLabel": "境界ルールで完走判定",
+      "bonusLabel": "境界を意識して完走した",
+      "penaltyLabel": "境界ルールに違反した",
+      "maxBonusApplications": 1,
+      "maxPenaltyApplications": 3
+    },
+    "tags": ["鉄道", "河川", "自治体境界", "インフラ"],
+    "handoffHint": "infra-railway-river-boundary"
+  },
+  {
+    "id": "time-outcome-landing-and-waves",
+    "title": "結果の着地・長時間ウェーブで後半も盛り上げる",
+    "hintTitle": "着地結果や長時間経過で評価するお題",
+    "description": "想定と違う駅・エリアへの着地や、長時間ウォーク後半の追加クエスト・ゴール達成など「結果的にどうか」で加点。",
+    "category": "time_area",
+    "familiarity": "any",
+    "scoringType": "hybrid",
+    "baseBonus": 25,
+    "basePenalty": 10,
+    "minDifficulty": "standard",
+    "supportedModes": ["solo", "pair"],
+    "excludes": ["time-area-time-limit"],
+    "evaluator": {
+      "kind": "session_rule",
+      "requireCompletion": true,
+      "actionLabel": "着地・ウェーブ達成を判定",
+      "bonusLabel": "着地・後半ウェーブを達成した",
+      "penaltyLabel": "着地・達成できなかった",
+      "maxBonusApplications": 1,
+      "maxPenaltyApplications": 2
+    },
+    "tags": ["結果的にどうか", "ロングウォーク", "着地"],
+    "handoffHint": "outcome-landing-and-waves"
   }
 ]

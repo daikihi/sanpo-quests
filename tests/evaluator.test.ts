@@ -10,6 +10,7 @@ import {
   createInitialProgress,
   resolveRule,
 } from '../src/domain/generator.ts';
+import { isRulePending } from '../src/domain/refill.ts';
 import type { FamiliarSpot, RuleDefinition } from '../src/domain/types.ts';
 
 const ALL_RULES = rulesJson as RuleDefinition[];
@@ -236,5 +237,175 @@ describe('session_rule evaluator', () => {
     expect(finished.status).toBe('completed');
     expect(finished.totalScore).toBe(135);
     expect(finished.progress[timeLimitDef.id].bonusCount).toBe(1);
+  });
+
+  it('supports hybrid session_rule quests with clean completion bonus and capped penalties', () => {
+    const infraRule = resolveRule(
+      getRule('route-infra-railway-river-boundary'),
+      'standard',
+    );
+    const waveRule = resolveRule(
+      getRule('time-outcome-landing-and-waves'),
+      'standard',
+    );
+
+    // Clean completion auto-awards bonus
+    const cleanInfra = evaluateRuleEvent(
+      infraRule,
+      createInitialProgress(infraRule.ruleId),
+      { type: 'COMPLETE_SESSION', completed: true, elapsedMinutes: 45 },
+    );
+    expect(cleanInfra.bonusCount).toBe(1);
+    expect(cleanInfra.scoreDelta).toBe(30);
+
+    // Recording penalties during walk caps at maxPenaltyApplications (3) and skips auto clean-bonus on finish
+    let penalized = createInitialProgress(infraRule.ruleId);
+    for (let i = 0; i < 5; i++) {
+      penalized = evaluateRuleEvent(infraRule, penalized, {
+        type: 'MARK_PENALTY',
+      });
+    }
+    expect(penalized.penaltyCount).toBe(3);
+    expect(penalized.scoreDelta).toBe(-45);
+
+    const afterFinish = evaluateRuleEvent(infraRule, penalized, {
+      type: 'COMPLETE_SESSION',
+      completed: true,
+      elapsedMinutes: 50,
+    });
+    expect(afterFinish.bonusCount).toBe(0);
+    expect(afterFinish.scoreDelta).toBe(-45);
+
+    // Wave quest: clean completion + retroactive penalty adjustment up to cap (2)
+    let waveState = evaluateRuleEvent(
+      waveRule,
+      createInitialProgress(waveRule.ruleId),
+      { type: 'COMPLETE_SESSION', completed: true, elapsedMinutes: 90 },
+    );
+    expect(waveState.bonusCount).toBe(1);
+    expect(waveState.scoreDelta).toBe(25);
+
+    waveState = evaluateRuleEvent(waveRule, waveState, { type: 'UNDO_LAST' });
+    expect(waveState.bonusCount).toBe(0);
+    expect(waveState.scoreDelta).toBe(0);
+
+    waveState = evaluateRuleEvent(waveRule, waveState, { type: 'MARK_PENALTY' });
+    waveState = evaluateRuleEvent(waveRule, waveState, { type: 'MARK_PENALTY' });
+    waveState = evaluateRuleEvent(waveRule, waveState, { type: 'MARK_PENALTY' });
+    expect(waveState.penaltyCount).toBe(2);
+    expect(waveState.scoreDelta).toBe(-20);
+  });
+});
+
+describe('newly added v1.1 quest ideas evaluators', () => {
+  it('evaluates per-occurrence counter quests with targetCount, maxBonusApplications, pending state, and undo', () => {
+    const motifRule = resolveRule(getRule('style-color-motif-hunt'), 'standard');
+    let state = createInitialProgress(motifRule.ruleId);
+
+    expect(isRulePending(motifRule, state)).toBe(true);
+
+    state = evaluateRuleEvent(motifRule, state, { type: 'INCREMENT_COUNTER' });
+    expect(state.counterValue).toBe(1);
+    expect(state.bonusCount).toBe(1);
+    expect(state.scoreDelta).toBe(15);
+    expect(isRulePending(motifRule, state)).toBe(true);
+
+    state = evaluateRuleEvent(motifRule, state, { type: 'INCREMENT_COUNTER' });
+    expect(state.counterValue).toBe(2);
+    expect(state.bonusCount).toBe(2);
+    expect(state.scoreDelta).toBe(30);
+    expect(isRulePending(motifRule, state)).toBe(true);
+
+    state = evaluateRuleEvent(motifRule, state, { type: 'INCREMENT_COUNTER' });
+    expect(state.counterValue).toBe(3);
+    expect(state.bonusCount).toBe(3);
+    expect(state.scoreDelta).toBe(45);
+    expect(isRulePending(motifRule, state)).toBe(false);
+
+    // 4th count does not exceed maxBonusApplications (3)
+    state = evaluateRuleEvent(motifRule, state, { type: 'INCREMENT_COUNTER' });
+    expect(state.counterValue).toBe(4);
+    expect(state.bonusCount).toBe(3);
+    expect(state.scoreDelta).toBe(45);
+
+    // Undo rolls back cleanly
+    state = evaluateRuleEvent(motifRule, state, { type: 'UNDO_LAST' });
+    state = evaluateRuleEvent(motifRule, state, { type: 'UNDO_LAST' });
+    expect(state.counterValue).toBe(2);
+    expect(state.bonusCount).toBe(2);
+    expect(state.scoreDelta).toBe(30);
+    expect(isRulePending(motifRule, state)).toBe(true);
+
+    // Useful life infrastructure (targetCount: 2, baseBonus: 20, max: 2)
+    const infraSpotRule = resolveRule(
+      getRule('waypoint-useful-life-infrastructure'),
+      'standard',
+    );
+    let infraState = createInitialProgress(infraSpotRule.ruleId);
+    infraState = evaluateRuleEvent(infraSpotRule, infraState, {
+      type: 'INCREMENT_COUNTER',
+    });
+    expect(infraState.scoreDelta).toBe(20);
+    expect(isRulePending(infraSpotRule, infraState)).toBe(true);
+    infraState = evaluateRuleEvent(infraSpotRule, infraState, {
+      type: 'INCREMENT_COUNTER',
+    });
+    expect(infraState.scoreDelta).toBe(40);
+    expect(isRulePending(infraSpotRule, infraState)).toBe(false);
+
+    // Distant license plate (targetCount: 1, baseBonus: 25, max: 2)
+    const plateRule = resolveRule(
+      getRule('style-distant-license-plate'),
+      'standard',
+    );
+    let plateState = createInitialProgress(plateRule.ruleId);
+    plateState = evaluateRuleEvent(plateRule, plateState, {
+      type: 'INCREMENT_COUNTER',
+    });
+    expect(plateState.scoreDelta).toBe(25);
+    expect(isRulePending(plateRule, plateState)).toBe(false);
+    plateState = evaluateRuleEvent(plateRule, plateState, {
+      type: 'INCREMENT_COUNTER',
+    });
+    expect(plateState.scoreDelta).toBe(50);
+    plateState = evaluateRuleEvent(plateRule, plateState, {
+      type: 'INCREMENT_COUNTER',
+    });
+    expect(plateState.scoreDelta).toBe(50);
+  });
+
+  it('evaluates alternating turns counter penalty cap, no-map intuition hybrid, and avoid-ng-visuals penalty', () => {
+    // route-alternating-turns: hard minDifficulty, maxAllowedCount 0, basePenalty 15 -> -23 on hard, max 5
+    const altTurns = resolveRule(getRule('route-alternating-turns'), 'hard');
+    let altState = createInitialProgress(altTurns.ruleId);
+    for (let i = 0; i < 6; i++) {
+      altState = evaluateRuleEvent(altTurns, altState, {
+        type: 'INCREMENT_COUNTER',
+      });
+    }
+    expect(altState.counterValue).toBe(6);
+    expect(altState.penaltyCount).toBe(5);
+    expect(altState.scoreDelta).toBe(-23 * 5);
+
+    // route-no-map-intuition: standard +35 / -15 (max 1 bonus, max 3 penalties)
+    const noMap = resolveRule(getRule('route-no-map-intuition'), 'standard');
+    let noMapState = createInitialProgress(noMap.ruleId);
+    noMapState = evaluateRuleEvent(noMap, noMapState, { type: 'MARK_PENALTY' });
+    noMapState = evaluateRuleEvent(noMap, noMapState, { type: 'MARK_BONUS' });
+    noMapState = evaluateRuleEvent(noMap, noMapState, { type: 'MARK_BONUS' });
+    expect(noMapState.bonusCount).toBe(1);
+    expect(noMapState.penaltyCount).toBe(1);
+    expect(noMapState.scoreDelta).toBe(20);
+
+    // style-avoid-ng-visuals: standard -10, max 5 penalties
+    const avoidNg = resolveRule(getRule('style-avoid-ng-visuals'), 'standard');
+    let avoidState = createInitialProgress(avoidNg.ruleId);
+    for (let i = 0; i < 7; i++) {
+      avoidState = evaluateRuleEvent(avoidNg, avoidState, {
+        type: 'MARK_PENALTY',
+      });
+    }
+    expect(avoidState.penaltyCount).toBe(5);
+    expect(avoidState.scoreDelta).toBe(-50);
   });
 });
